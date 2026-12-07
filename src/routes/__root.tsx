@@ -149,7 +149,14 @@ function RootShell({ children }: { children: ReactNode }) {
   );
 }
 
-const PUBLIC_PATHS = ["/login", "/signup", "/verify-email", "/revoke"];
+const PUBLIC_PATHS = [
+  "/login",
+  "/signup",
+  "/verify-email",
+  "/revoke",
+  "/forgot-password",
+  "/reset-password",
+];
 
 /** Strict session guard: sends unauthenticated creators to /login */
 function useCreatorGuard(isPublic: boolean) {

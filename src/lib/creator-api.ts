@@ -307,6 +307,32 @@ export const creatorApi = {
     return res.data;
   },
 
+  async requestPasswordReset(email: string): Promise<{ detail: string }> {
+    const res = await apiClient.post<{ detail: string }>("/auth/password/forgot/", { email });
+    return res.data;
+  },
+
+  async verifyPasswordResetToken(token: string): Promise<{ valid: boolean; detail: string }> {
+    const res = await apiClient.post<{ valid: boolean; detail: string }>(
+      "/auth/password/reset/verify/",
+      { token },
+    );
+    return res.data;
+  },
+
+  async confirmPasswordReset(
+    token: string,
+    newPassword: string,
+    confirmPassword?: string,
+  ): Promise<{ detail: string }> {
+    const res = await apiClient.post<{ detail: string }>("/auth/password/reset/", {
+      token,
+      new_password: newPassword,
+      ...(confirmPassword !== undefined ? { confirm_password: confirmPassword } : {}),
+    });
+    return res.data;
+  },
+
   async toggleMfa(mfaEnabled?: boolean) {
     const res = await apiClient.post("/auth/mfa/toggle/", {
       ...(mfaEnabled !== undefined ? { mfa_enabled: mfaEnabled } : {}),

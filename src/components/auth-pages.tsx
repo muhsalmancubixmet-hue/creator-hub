@@ -1,6 +1,6 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { Mail, Sparkles, CheckCircle2, Eye, EyeOff } from "lucide-react";
+import { AlertCircle, ArrowLeft, CheckCircle2, Eye, EyeOff, Loader2, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -78,10 +78,19 @@ export function LoginPage() {
           Email
           <Input name="email" type="email" placeholder="you@example.com" required autoFocus />
         </label>
-        <label className="grid gap-2 text-xs font-bold">
-          Password
+        <div className="grid gap-2 text-xs font-bold">
+          <div className="flex items-center justify-between">
+            <label htmlFor="creator-login-password">Password</label>
+            <Link
+              to="/forgot-password"
+              className="font-semibold text-coral hover:underline"
+            >
+              Forgot password?
+            </Link>
+          </div>
           <div className="relative">
             <Input
+              id="creator-login-password"
               name="password"
               type={showPassword ? "text" : "password"}
               placeholder="••••••••"
@@ -97,7 +106,7 @@ export function LoginPage() {
               {showPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
             </button>
           </div>
-        </label>
+        </div>
         <Button
           type="submit"
           className="w-full bg-coral font-bold text-primary-foreground hover:bg-coral/90"
@@ -225,6 +234,238 @@ export function SignupPage() {
           Sign in
         </Link>
       </p>
+    </Shell>
+  );
+}
+
+export function ForgotPasswordPage() {
+  const [email, setEmail] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [sentTo, setSentTo] = useState<string | null>(null);
+
+  const handleRequest = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const clean = email.trim();
+    if (!clean.includes("@")) {
+      toast.error("Please enter a valid email address.");
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const res = await creatorApi.requestPasswordReset(clean);
+      setSentTo(clean);
+      toast.success(res.detail || "Check your email for a password reset link.");
+    } catch (err: any) {
+      const msg =
+        err.response?.data?.detail || "Too many requests. Please wait a minute and try again.";
+      toast.error(msg);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <Shell
+      title={sentTo ? "Check your inbox" : "Reset password"}
+      sub={
+        sentTo
+          ? `If an active creator account exists for ${sentTo}, a single-use reset link has been sent.`
+          : "Enter your account email and we will send a 15-minute password reset link."
+      }
+    >
+      {sentTo ? (
+        <div className="creator-card space-y-4 p-5 text-center">
+          <span className="mx-auto grid size-14 place-items-center rounded-full bg-teal-soft text-teal">
+            <CheckCircle2 className="size-8" />
+          </span>
+          <p className="text-base font-bold">Reset Link Requested</p>
+          <p className="text-xs leading-relaxed text-muted-foreground">
+            Open the link sent to <strong className="text-foreground">{sentTo}</strong> within 15
+            minutes to choose a new password.
+          </p>
+          <div className="grid gap-2 pt-1">
+            <Button variant="outline" onClick={() => setSentTo(null)}>
+              Try another email
+            </Button>
+            <Button className="bg-coral text-primary-foreground hover:bg-coral/90" asChild>
+              <Link to="/login">Back to Sign In</Link>
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <form className="grid gap-4" onSubmit={handleRequest}>
+          <label className="grid gap-2 text-xs font-bold">
+            Account Email
+            <Input
+              name="email"
+              type="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="you@example.com"
+              required
+              autoFocus
+            />
+          </label>
+          <Button
+            type="submit"
+            disabled={loading}
+            className="w-full bg-coral font-bold text-primary-foreground hover:bg-coral/90"
+          >
+            {loading ? "Sending link..." : "Send Reset Link"}
+          </Button>
+        </form>
+      )}
+      <p className="mt-6 text-center text-xs text-muted-foreground">
+        <Link to="/login" className="inline-flex items-center gap-1 font-bold text-foreground hover:underline">
+          <ArrowLeft className="size-3.5" /> Back to Sign In
+        </Link>
+      </p>
+    </Shell>
+  );
+}
+
+export function ResetPasswordPage() {
+  const navigate = useNavigate();
+  const [token, setToken] = useState("");
+  const [checking, setChecking] = useState(true);
+  const [tokenError, setTokenError] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [showPass, setShowPass] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    const raw =
+      typeof window !== "undefined"
+        ? new URLSearchParams(window.location.search).get("token") || ""
+        : "";
+    setToken(raw);
+    if (!raw || raw.length < 16) {
+      setTokenError("Invalid or incomplete password reset link.");
+      setChecking(false);
+      return;
+    }
+
+    let active = true;
+    void creatorApi
+      .verifyPasswordResetToken(raw)
+      .then(() => {
+        if (active) setChecking(false);
+      })
+      .catch((err: any) => {
+        if (active) {
+          setTokenError(
+            err.response?.data?.detail || "This password reset link is invalid or has expired.",
+          );
+          setChecking(false);
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleConfirm = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (newPassword.length < 8) {
+      toast.error("Password must be at least 8 characters.");
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      toast.error("Passwords do not match.");
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const res = await creatorApi.confirmPasswordReset(token, newPassword, confirmPassword);
+      if (typeof window !== "undefined") {
+        localStorage.removeItem("access_token");
+        localStorage.removeItem("refresh_token");
+      }
+      toast.success(res.detail || "Password updated! Please sign in.");
+      void navigate({ to: "/login" });
+    } catch (err: any) {
+      const data = err.response?.data;
+      const msg =
+        data?.detail ||
+        data?.new_password?.[0] ||
+        data?.confirm_password?.[0] ||
+        "Could not reset password. Choose a stronger password.";
+      toast.error(msg);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <Shell title="Set new password" sub="Choose a strong password (min 8 characters) for your creator account.">
+      {checking ? (
+        <div className="creator-card flex flex-col items-center gap-3 p-8 text-center">
+          <Loader2 className="size-7 animate-spin text-coral" />
+          <p className="text-xs text-muted-foreground">Verifying reset link...</p>
+        </div>
+      ) : tokenError ? (
+        <div className="creator-card space-y-4 p-6 text-center">
+          <span className="mx-auto grid size-12 place-items-center rounded-full bg-destructive/10 text-destructive">
+            <AlertCircle className="size-6" />
+          </span>
+          <p className="text-sm font-semibold">{tokenError}</p>
+          <div className="grid gap-2">
+            <Button className="bg-coral text-primary-foreground hover:bg-coral/90" asChild>
+              <Link to="/forgot-password">Request a new reset link</Link>
+            </Button>
+            <Button variant="ghost" asChild>
+              <Link to="/login">Back to Sign In</Link>
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <form className="grid gap-4" onSubmit={handleConfirm}>
+          <label className="grid gap-2 text-xs font-bold">
+            New Password
+            <div className="relative">
+              <Input
+                type={showPass ? "text" : "password"}
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                placeholder="Minimum 8 characters"
+                minLength={8}
+                required
+                autoFocus
+                className="pr-10"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPass((p) => !p)}
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                aria-label={showPass ? "Hide password" : "Show password"}
+              >
+                {showPass ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+              </button>
+            </div>
+          </label>
+          <label className="grid gap-2 text-xs font-bold">
+            Confirm New Password
+            <Input
+              type={showPass ? "text" : "password"}
+              value={confirmPassword}
+              onChange={(e) => setConfirmPassword(e.target.value)}
+              placeholder="Re-enter password"
+              minLength={8}
+              required
+            />
+          </label>
+          <Button
+            type="submit"
+            disabled={submitting}
+            className="w-full bg-coral font-bold text-primary-foreground hover:bg-coral/90"
+          >
+            {submitting ? "Updating..." : "Update Password"}
+          </Button>
+        </form>
+      )}
     </Shell>
   );
 }

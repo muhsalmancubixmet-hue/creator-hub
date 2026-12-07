@@ -11,12 +11,14 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AnalyticsRouteImport } from './routes/analytics'
+import { Route as ForgotPasswordRouteImport } from './routes/forgot-password'
 import { Route as InquiriesRouteImport } from './routes/inquiries'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as MediaKitRouteImport } from './routes/media-kit'
 import { Route as OpportunitiesRouteImport } from './routes/opportunities'
 import { Route as PortfolioRouteImport } from './routes/portfolio'
 import { Route as ProfileRouteImport } from './routes/profile'
+import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as RevokeRouteImport } from './routes/revoke'
 import { Route as ServicesRouteImport } from './routes/services'
 import { Route as SettingsRouteImport } from './routes/settings'
@@ -36,6 +38,11 @@ const IndexRoute = IndexRouteImport.update({
 const AnalyticsRoute = AnalyticsRouteImport.update({
   id: '/analytics',
   path: '/analytics',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ForgotPasswordRoute = ForgotPasswordRouteImport.update({
+  id: '/forgot-password',
+  path: '/forgot-password',
   getParentRoute: () => rootRouteImport,
 } as any)
 const InquiriesRoute = InquiriesRouteImport.update({
@@ -66,6 +73,11 @@ const PortfolioRoute = PortfolioRouteImport.update({
 const ProfileRoute = ProfileRouteImport.update({
   id: '/profile',
   path: '/profile',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ResetPasswordRoute = ResetPasswordRouteImport.update({
+  id: '/reset-password',
+  path: '/reset-password',
   getParentRoute: () => rootRouteImport,
 } as any)
 const RevokeRoute = RevokeRouteImport.update({
@@ -123,12 +135,14 @@ const CampaignsCampaignIdApplyRoute =
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/analytics': typeof AnalyticsRoute
+  '/forgot-password': typeof ForgotPasswordRoute
   '/inquiries': typeof InquiriesRoute
   '/login': typeof LoginRoute
   '/media-kit': typeof MediaKitRoute
   '/opportunities': typeof OpportunitiesRoute
   '/portfolio': typeof PortfolioRoute
   '/profile': typeof ProfileRoute
+  '/reset-password': typeof ResetPasswordRoute
   '/revoke': typeof RevokeRoute
   '/services': typeof ServicesRoute
   '/settings': typeof SettingsRoute
@@ -143,12 +157,14 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/analytics': typeof AnalyticsRoute
+  '/forgot-password': typeof ForgotPasswordRoute
   '/inquiries': typeof InquiriesRoute
   '/login': typeof LoginRoute
   '/media-kit': typeof MediaKitRoute
   '/opportunities': typeof OpportunitiesRoute
   '/portfolio': typeof PortfolioRoute
   '/profile': typeof ProfileRoute
+  '/reset-password': typeof ResetPasswordRoute
   '/revoke': typeof RevokeRoute
   '/services': typeof ServicesRoute
   '/settings': typeof SettingsRoute
@@ -164,12 +180,14 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/analytics': typeof AnalyticsRoute
+  '/forgot-password': typeof ForgotPasswordRoute
   '/inquiries': typeof InquiriesRoute
   '/login': typeof LoginRoute
   '/media-kit': typeof MediaKitRoute
   '/opportunities': typeof OpportunitiesRoute
   '/portfolio': typeof PortfolioRoute
   '/profile': typeof ProfileRoute
+  '/reset-password': typeof ResetPasswordRoute
   '/revoke': typeof RevokeRoute
   '/services': typeof ServicesRoute
   '/settings': typeof SettingsRoute
@@ -186,12 +204,14 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/analytics'
+    | '/forgot-password'
     | '/inquiries'
     | '/login'
     | '/media-kit'
     | '/opportunities'
     | '/portfolio'
     | '/profile'
+    | '/reset-password'
     | '/revoke'
     | '/services'
     | '/settings'
@@ -206,12 +226,14 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/analytics'
+    | '/forgot-password'
     | '/inquiries'
     | '/login'
     | '/media-kit'
     | '/opportunities'
     | '/portfolio'
     | '/profile'
+    | '/reset-password'
     | '/revoke'
     | '/services'
     | '/settings'
@@ -226,12 +248,14 @@ export interface FileRouteTypes {
     | '__root__'
     | '/'
     | '/analytics'
+    | '/forgot-password'
     | '/inquiries'
     | '/login'
     | '/media-kit'
     | '/opportunities'
     | '/portfolio'
     | '/profile'
+    | '/reset-password'
     | '/revoke'
     | '/services'
     | '/settings'
@@ -247,12 +271,14 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AnalyticsRoute: typeof AnalyticsRoute
+  ForgotPasswordRoute: typeof ForgotPasswordRoute
   InquiriesRoute: typeof InquiriesRoute
   LoginRoute: typeof LoginRoute
   MediaKitRoute: typeof MediaKitRoute
   OpportunitiesRoute: typeof OpportunitiesRoute
   PortfolioRoute: typeof PortfolioRoute
   ProfileRoute: typeof ProfileRoute
+  ResetPasswordRoute: typeof ResetPasswordRoute
   RevokeRoute: typeof RevokeRoute
   ServicesRoute: typeof ServicesRoute
   SettingsRoute: typeof SettingsRoute
@@ -279,6 +305,13 @@ declare module '@tanstack/react-router' {
       path: '/analytics'
       fullPath: '/analytics'
       preLoaderRoute: typeof AnalyticsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/forgot-password': {
+      id: '/forgot-password'
+      path: '/forgot-password'
+      fullPath: '/forgot-password'
+      preLoaderRoute: typeof ForgotPasswordRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/inquiries': {
@@ -321,6 +354,13 @@ declare module '@tanstack/react-router' {
       path: '/profile'
       fullPath: '/profile'
       preLoaderRoute: typeof ProfileRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/reset-password': {
+      id: '/reset-password'
+      path: '/reset-password'
+      fullPath: '/reset-password'
+      preLoaderRoute: typeof ResetPasswordRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/revoke': {
@@ -399,12 +439,14 @@ declare module '@tanstack/react-router' {
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AnalyticsRoute: AnalyticsRoute,
+  ForgotPasswordRoute: ForgotPasswordRoute,
   InquiriesRoute: InquiriesRoute,
   LoginRoute: LoginRoute,
   MediaKitRoute: MediaKitRoute,
   OpportunitiesRoute: OpportunitiesRoute,
   PortfolioRoute: PortfolioRoute,
   ProfileRoute: ProfileRoute,
+  ResetPasswordRoute: ResetPasswordRoute,
   RevokeRoute: RevokeRoute,
   ServicesRoute: ServicesRoute,
   SettingsRoute: SettingsRoute,
