@@ -425,7 +425,7 @@ function ProfileMenu() {
   const publicCreatorUrl = `${marketplaceBase}/creator/${cleanHandle}`;
 
   const handleOpenPublic = () => {
-    window.open(publicCreatorUrl, "_blank", "noopener,noreferrer");
+    void authService.openMarketplaceWithSSO(`/creator/${cleanHandle}`);
   };
 
   return (

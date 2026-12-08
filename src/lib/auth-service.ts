@@ -38,4 +38,22 @@ export const authService = {
   isAuthenticated(): boolean {
     return Boolean(localStorage.getItem("access_token"));
   },
+
+  async openMarketplaceWithSSO(nextPath = "/"): Promise<void> {
+    const marketplaceBase = (
+      ((import.meta as any).env?.VITE_MARKETPLACE_URL as string | undefined) ||
+      "http://localhost:8082"
+    ).replace(/\/+$/, "");
+    try {
+      const { data } = await apiClient.post<{ code: string }>("/auth/sso/ticket/", {
+        target_portal: "marketplace",
+        next_path: nextPath.startsWith("/") ? nextPath : "/",
+      });
+      const url = `${marketplaceBase}/sso-callback?code=${encodeURIComponent(data.code)}`;
+      window.open(url, "_blank", "noopener,noreferrer");
+    } catch {
+      const target = `${marketplaceBase}${nextPath.startsWith("/") ? nextPath : "/"}`;
+      window.open(target, "_blank", "noopener,noreferrer");
+    }
+  },
 };

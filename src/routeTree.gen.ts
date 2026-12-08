@@ -24,6 +24,7 @@ import { Route as ServicesRouteImport } from './routes/services'
 import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as SignupRouteImport } from './routes/signup'
 import { Route as SocialMediaRouteImport } from './routes/social-media'
+import { Route as SsoCallbackRouteImport } from './routes/sso-callback'
 import { Route as SubscriptionRouteImport } from './routes/subscription'
 import { Route as VerifyEmailRouteImport } from './routes/verify-email'
 import { Route as WebsiteRouteImport } from './routes/website'
@@ -105,6 +106,11 @@ const SocialMediaRoute = SocialMediaRouteImport.update({
   path: '/social-media',
   getParentRoute: () => rootRouteImport,
 } as any)
+const SsoCallbackRoute = SsoCallbackRouteImport.update({
+  id: '/sso-callback',
+  path: '/sso-callback',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const SubscriptionRoute = SubscriptionRouteImport.update({
   id: '/subscription',
   path: '/subscription',
@@ -148,6 +154,7 @@ export interface FileRoutesByFullPath {
   '/settings': typeof SettingsRoute
   '/signup': typeof SignupRoute
   '/social-media': typeof SocialMediaRoute
+  '/sso-callback': typeof SsoCallbackRoute
   '/subscription': typeof SubscriptionRoute
   '/verify-email': typeof VerifyEmailRoute
   '/website': typeof WebsiteRoute
@@ -170,6 +177,7 @@ export interface FileRoutesByTo {
   '/settings': typeof SettingsRoute
   '/signup': typeof SignupRoute
   '/social-media': typeof SocialMediaRoute
+  '/sso-callback': typeof SsoCallbackRoute
   '/subscription': typeof SubscriptionRoute
   '/verify-email': typeof VerifyEmailRoute
   '/website': typeof WebsiteRoute
@@ -193,6 +201,7 @@ export interface FileRoutesById {
   '/settings': typeof SettingsRoute
   '/signup': typeof SignupRoute
   '/social-media': typeof SocialMediaRoute
+  '/sso-callback': typeof SsoCallbackRoute
   '/subscription': typeof SubscriptionRoute
   '/verify-email': typeof VerifyEmailRoute
   '/website': typeof WebsiteRoute
@@ -217,6 +226,7 @@ export interface FileRouteTypes {
     | '/settings'
     | '/signup'
     | '/social-media'
+    | '/sso-callback'
     | '/subscription'
     | '/verify-email'
     | '/website'
@@ -239,6 +249,7 @@ export interface FileRouteTypes {
     | '/settings'
     | '/signup'
     | '/social-media'
+    | '/sso-callback'
     | '/subscription'
     | '/verify-email'
     | '/website'
@@ -261,6 +272,7 @@ export interface FileRouteTypes {
     | '/settings'
     | '/signup'
     | '/social-media'
+    | '/sso-callback'
     | '/subscription'
     | '/verify-email'
     | '/website'
@@ -284,6 +296,7 @@ export interface RootRouteChildren {
   SettingsRoute: typeof SettingsRoute
   SignupRoute: typeof SignupRoute
   SocialMediaRoute: typeof SocialMediaRoute
+  SsoCallbackRoute: typeof SsoCallbackRoute
   SubscriptionRoute: typeof SubscriptionRoute
   VerifyEmailRoute: typeof VerifyEmailRoute
   WebsiteRoute: typeof WebsiteRoute
@@ -398,6 +411,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SocialMediaRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/sso-callback': {
+      id: '/sso-callback'
+      path: '/sso-callback'
+      fullPath: '/sso-callback'
+      preLoaderRoute: typeof SsoCallbackRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/subscription': {
       id: '/subscription'
       path: '/subscription'
@@ -452,6 +472,7 @@ const rootRouteChildren: RootRouteChildren = {
   SettingsRoute: SettingsRoute,
   SignupRoute: SignupRoute,
   SocialMediaRoute: SocialMediaRoute,
+  SsoCallbackRoute: SsoCallbackRoute,
   SubscriptionRoute: SubscriptionRoute,
   VerifyEmailRoute: VerifyEmailRoute,
   WebsiteRoute: WebsiteRoute,

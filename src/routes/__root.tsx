@@ -156,6 +156,7 @@ const PUBLIC_PATHS = [
   "/revoke",
   "/forgot-password",
   "/reset-password",
+  "/sso-callback",
 ];
 
 /** Strict session guard: sends unauthenticated creators to /login */
