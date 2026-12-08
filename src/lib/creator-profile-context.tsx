@@ -184,7 +184,7 @@ function buildFallbackFromEmail(email: string): CreatorProfileData {
     languageCodes: ["en"],
     timezone: "UTC",
     profileUrl: `${((import.meta as any).env?.VITE_MARKETPLACE_URL || "http://localhost:8082").replace(/\/+$/, "")}/creator/${namePart}`,
-    websiteUrl: `${((import.meta as any).env?.VITE_MARKETPLACE_URL || "http://localhost:8082").replace(/\/+$/, "")}/creator/${namePart}`,
+    websiteUrl: `${((import.meta as any).env?.VITE_MARKETPLACE_URL || "http://localhost:8082").replace(/\/+$/, "")}/site/${namePart}`,
     views_count: 0,
   };
 }
@@ -265,7 +265,7 @@ export function CreatorProfileProvider({ children }: { children: ReactNode }) {
             : ["en"],
           timezone: data.timezone || "UTC",
           profileUrl: `${((import.meta as any).env?.VITE_MARKETPLACE_URL || "http://localhost:8082").replace(/\/+$/, "")}/creator/${rawHandle.replace(/^@/, "")}`,
-          websiteUrl: `${((import.meta as any).env?.VITE_MARKETPLACE_URL || "http://localhost:8082").replace(/\/+$/, "")}/creator/${rawHandle.replace(/^@/, "")}`,
+          websiteUrl: `${((import.meta as any).env?.VITE_MARKETPLACE_URL || "http://localhost:8082").replace(/\/+$/, "")}/site/${rawHandle.replace(/^@/, "").toLowerCase()}`,
           views_count: typeof data.views_count === "number" ? data.views_count : 0,
           mfa_enabled: !!data.mfa_enabled,
           preferences: data.preferences || {},

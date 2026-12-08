@@ -1,5 +1,19 @@
 import { apiClient } from "./api-client";
 
+export interface CreatorWebsiteData {
+  subdomain: string;
+  public_url: string;
+  full_url: string;
+  title: string;
+  tagline: string;
+  external_url: string;
+  status: string;
+  is_published: boolean;
+  published_at: string | null;
+  visitors_count: number;
+  created_at: string;
+}
+
 export interface CreatorProfileUpdatePayload {
   name?: string;
   full_name?: string;
@@ -230,14 +244,29 @@ export const creatorApi = {
     return res.data;
   },
 
-  // Website & Custom Domain
-  async getWebsite() {
-    const res = await apiClient.get("/creator/website/");
+  // Standardized Portfolio Website
+  async getWebsite(): Promise<CreatorWebsiteData> {
+    const res = await apiClient.get<CreatorWebsiteData>("/creator/website/");
     return res.data;
   },
 
-  async updateWebsite(data: Record<string, any>) {
-    const res = await apiClient.patch("/creator/website/", data);
+  async updateWebsite(data: {
+    title?: string;
+    tagline?: string;
+    external_url?: string;
+    subdomain?: string;
+  }): Promise<CreatorWebsiteData> {
+    const res = await apiClient.patch<CreatorWebsiteData>("/creator/website/", data);
+    return res.data;
+  },
+
+  async publishWebsite(): Promise<CreatorWebsiteData> {
+    const res = await apiClient.post<CreatorWebsiteData>("/creator/website/publish/");
+    return res.data;
+  },
+
+  async unpublishWebsite(): Promise<CreatorWebsiteData> {
+    const res = await apiClient.post<CreatorWebsiteData>("/creator/website/unpublish/");
     return res.data;
   },
 

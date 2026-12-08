@@ -1,11 +1,10 @@
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { Suspense, lazy, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { demoAuth } from "@/lib/demo-auth";
-import { creatorApi, type SocialAccountItem, type SocialPlatformItem } from "@/lib/creator-api";
+import { creatorApi, type CreatorWebsiteData, type SocialAccountItem, type SocialPlatformItem } from "@/lib/creator-api";
 import { authService } from "@/lib/auth-service";
 import {
   ComposeDialog,
-  DomainDialog,
   EditPortfolioDialog,
   EditProfileDrawer,
   EditServiceDialog,
@@ -44,7 +43,6 @@ import {
   MessageCircle,
   Moon,
   MoreHorizontal,
-  Palette,
   Pencil,
   Play,
   Plus,
@@ -137,7 +135,6 @@ import {
 } from "@/lib/platform-config";
 import {
   collabFor,
-  websiteTemplates,
   socialAccounts,
   notifications,
 } from "@/lib/creator-data";
@@ -905,33 +902,43 @@ function Dashboard() {
     </div>
   );
 }
+function getPortfolioOpenUrl(subdomain: string): string {
+  const cleanSub = (subdomain || "creator").replace(/^@/, "").toLowerCase();
+  const publicDomain = ((import.meta as any).env?.VITE_PUBLIC_DOMAIN as string | undefined)?.trim();
+  const marketplaceBase = (
+    ((import.meta as any).env?.VITE_MARKETPLACE_URL as string | undefined) || "http://localhost:8082"
+  ).replace(/\/+$/, "");
+
+  // In deployed production with configured public domain, link directly to {slug}.{domain};
+  // in local development use the reliable /site/{slug} fallback route.
+  if (publicDomain && !marketplaceBase.includes("localhost") && !marketplaceBase.includes("127.0.0.1")) {
+    return `https://${cleanSub}.${publicDomain}`;
+  }
+  return `${marketplaceBase}/site/${cleanSub}`;
+}
+
 function WebsitePrompt() {
   const { profile } = useCurrentCreator();
-  const [websiteStatus, setWebsiteStatus] = useState<string>(profile.websiteStatus || "none");
+  const [site, setSite] = useState<CreatorWebsiteData | null>(null);
 
   useEffect(() => {
     creatorApi
       .getWebsite()
-      .then((data: any) => {
-        if (data && (data.is_published || data.status === "PUBLISHED")) {
-          setWebsiteStatus("published");
-        }
+      .then((data) => {
+        if (data) setSite(data);
       })
       .catch(() => {});
   }, []);
 
-  const isLive = websiteStatus === "published" || profile.websiteStatus === "published";
-  const cleanHandle = (profile.handle || profile.name || "creator")
+  const isLive = Boolean(site?.is_published || site?.status === "PUBLISHED" || profile.websiteStatus === "published");
+  const cleanHandle = (site?.subdomain || profile.handle || profile.name || "creator")
     .replace(/^@/, "")
     .toLowerCase()
-    .replace(/[^a-z0-9_-]/g, "");
-  const displayDomain = `${cleanHandle}.influencers.com`;
-  const marketplaceBase = (
-    (import.meta as any).env?.VITE_MARKETPLACE_URL || "http://localhost:8082"
-  ).replace(/\/+$/, "");
-  const liveTargetUrl = profile.websiteUrl?.startsWith("http")
-    ? profile.websiteUrl
-    : `${marketplaceBase}/creator/${cleanHandle}`;
+    .replace(/[^a-z0-9-]/g, "");
+  const publicDomain =
+    ((import.meta as any).env?.VITE_PUBLIC_DOMAIN as string | undefined)?.trim() || "influencers.com";
+  const displayDomain = `${cleanHandle}.${publicDomain}`;
+  const liveTargetUrl = getPortfolioOpenUrl(cleanHandle);
 
   const handleOpenWebsite = () => {
     window.open(liveTargetUrl, "_blank", "noopener,noreferrer");
@@ -2393,391 +2400,321 @@ function ServiceCard({
 }
 
 function WebsitePage() {
-  const [started, setStarted] = useState(false);
-  const [existing, setExisting] = useState<"existing" | "create" | null>(null);
-  const [existingUrl, setExistingUrl] = useState("");
-  const [step, setStep] = useState(1);
-  const [template, setTemplate] = useState("Travel");
-  const [published, setPublished] = useState(false);
-  const [sections, setSections] = useState([
-    "About",
-    "Social Media",
-    "Portfolio",
-    "Services",
-    "Contact",
-  ]);
+  const { profile, portfolio, services, refreshProfile } = useCurrentCreator();
+  const [website, setWebsite] = useState<CreatorWebsiteData | null>(null);
+  const [loadingSite, setLoadingSite] = useState(true);
+  const [title, setTitle] = useState("");
+  const [tagline, setTagline] = useState("");
+  const [subdomain, setSubdomain] = useState("");
+  const [externalUrl, setExternalUrl] = useState("");
   const [saving, setSaving] = useState(false);
+  const [togglingPublish, setTogglingPublish] = useState(false);
 
-  useEffect(() => {
+  const loadWebsite = () => {
+    setLoadingSite(true);
     creatorApi
       .getWebsite()
-      .then((data: any) => {
-        if (data) {
-          if (data.status === "PUBLISHED" || data.is_published) {
-            setPublished(true);
-          }
-          if (data.template) {
-            const tmpl =
-              data.template.charAt(0).toUpperCase() + data.template.slice(1).toLowerCase();
-            setTemplate(tmpl);
-          }
-        }
+      .then((data) => {
+        setWebsite(data);
+        setTitle(data.title || profile.name || "");
+        setTagline(data.tagline || profile.bio || "");
+        setSubdomain(data.subdomain || "");
+        setExternalUrl(data.external_url || "");
       })
-      .catch(() => {});
+      .catch(() => {
+        const fallbackSlug = (profile.handle || "creator")
+          .replace(/^@/, "")
+          .toLowerCase()
+          .replace(/[^a-z0-9-]/g, "");
+        setTitle(profile.name || "");
+        setTagline(profile.bio || "");
+        setSubdomain(fallbackSlug);
+      })
+      .finally(() => setLoadingSite(false));
+  };
+
+  useEffect(() => {
+    loadWebsite();
   }, []);
 
-  const handlePublishWebsite = async () => {
+  const cleanSub = (subdomain || profile.handle || "creator")
+    .replace(/^@/, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9-]/g, "");
+  const publicDomain =
+    ((import.meta as any).env?.VITE_PUBLIC_DOMAIN as string | undefined)?.trim() || "influencers.com";
+  const canonicalUrl = `https://${cleanSub}.${publicDomain}`;
+  const openUrl = getPortfolioOpenUrl(cleanSub);
+  const isSuspended = website?.status === "SUSPENDED";
+  const isPublished = Boolean(website?.is_published && website?.status !== "SUSPENDED");
+
+  const handleSaveContent = async (e?: React.FormEvent) => {
+    e?.preventDefault();
     setSaving(true);
     try {
-      await creatorApi.updateWebsite({
-        template: template.toUpperCase(),
-        layout_style: "Editorial",
-        status: "PUBLISHED",
-        is_published: true,
+      const updated = await creatorApi.updateWebsite({
+        title: title.trim(),
+        tagline: tagline.trim(),
+        subdomain: subdomain.trim().toLowerCase(),
+        external_url: externalUrl.trim(),
       });
-      toast.success("Your website is now live!");
-      setPublished(true);
+      setWebsite(updated);
+      setTitle(updated.title || "");
+      setTagline(updated.tagline || "");
+      setSubdomain(updated.subdomain || "");
+      setExternalUrl(updated.external_url || "");
+      toast.success("Portfolio website settings saved");
+      await refreshProfile();
     } catch (err: any) {
-      toast.error(err?.response?.data?.detail || "Failed to publish website.");
+      const errData = err?.response?.data;
+      const msg =
+        errData?.subdomain?.[0] ||
+        errData?.external_url?.[0] ||
+        errData?.detail ||
+        "Failed to save portfolio settings.";
+      toast.error(msg);
     } finally {
       setSaving(false);
     }
   };
 
-  const handleConnectExisting = async () => {
-    if (!existingUrl.trim()) {
-      toast.error("Please enter a valid URL");
-      return;
-    }
+  const handleTogglePublish = async () => {
+    setTogglingPublish(true);
     try {
-      await creatorApi.updateProfile({ previous_collaborations: existingUrl });
-      toast.success("Existing website linked to profile!");
-      setExisting(null);
+      const updated = isPublished
+        ? await creatorApi.unpublishWebsite()
+        : await creatorApi.publishWebsite();
+      setWebsite(updated);
+      toast.success(
+        updated.is_published
+          ? "Your standardized portfolio is now live!"
+          : "Your portfolio has been unpublished to Draft.",
+      );
+      await refreshProfile();
     } catch (err: any) {
-      toast.error(err?.response?.data?.detail || "Failed to connect website.");
+      toast.error(err?.response?.data?.detail || "Unable to update publish state.");
+    } finally {
+      setTogglingPublish(false);
     }
   };
 
-  if (published)
-    return (
-      <WebsiteLive
-        onUnpublished={() => setPublished(false)}
-        onEdit={() => {
-          setPublished(false);
-          setStarted(true);
-          setExisting("create");
-          setStep(4);
-        }}
-      />
-    );
-  if (!started)
-    return (
-      <div>
-        <PageTop label="BUILD YOUR HOME ON THE INTERNET" />
-        <div className="creator-card overflow-hidden">
-          <div className="grid lg:grid-cols-[1fr_.9fr]">
-            <div className="p-7 sm:p-10">
-              <Badge tone="coral">
-                <WandSparkles className="size-3" />
-                NO CODE NEEDED
-              </Badge>
-              <h2 className="mt-5 max-w-lg font-display text-4xl sm:text-5xl">
-                Create your professional influencer website
-              </h2>
-              <p className="mt-4 max-w-lg text-sm leading-6 text-muted-foreground">
-                Turn your profile, portfolio, social media, and services into a professional
-                website.
-              </p>
-              <Button size="lg" className="mt-7" onClick={() => setStarted(true)}>
-                Create My Website <ArrowRight />
-              </Button>
-            </div>
-            <div className="min-h-80 bg-teal-soft p-6 sm:p-8">
-              <WebsitePreview compact />
-            </div>
-          </div>
-        </div>
-      </div>
-    );
-  if (!existing)
-    return (
-      <div>
-        <PageTop label="WEBSITE SETUP" />
-        <div className="mx-auto max-w-3xl">
-          <StepDots step={0} />
-          <SectionHead title="Do you already have a website?" />
-          <div className="grid gap-4 sm:grid-cols-2">
-            <ChoiceCard
-              icon={<Link2 />}
-              title="I already have a website"
-              desc="Connect your existing website to your profile."
-              onClick={() => setExisting("existing")}
-            />
-            <ChoiceCard
-              icon={<Sparkles />}
-              title="Create with Influencers.com"
-              desc="Build a polished creator website in minutes."
-              onClick={() => setExisting("create")}
-            />
-          </div>
-        </div>
-      </div>
-    );
-  if (existing === "existing")
-    return (
-      <div>
-        <PageTop label="CONNECT YOUR WEBSITE" />
-        <div className="mx-auto max-w-xl creator-card p-6">
-          <Button variant="ghost" size="sm" onClick={() => setExisting(null)}>
-            <ChevronLeft />
-            Back
-          </Button>
-          <h2 className="mt-4 font-display text-3xl">Add your existing website</h2>
-          <p className="mt-2 text-sm text-muted-foreground">
-            We’ll show this link across your creator profile.
-          </p>
-          <div className="mt-6">
-            <Labeled label="Existing website URL">
-              <Input
-                value={existingUrl}
-                onChange={(e) => setExistingUrl(e.target.value)}
-                placeholder="https://yourwebsite.com"
-              />
-            </Labeled>
-          </div>
-          <Button className="mt-5 w-full" onClick={handleConnectExisting}>
-            Connect website
-          </Button>
-        </div>
-      </div>
-    );
   return (
     <div>
-      <PageTop label={`WEBSITE BUILDER · STEP ${step} OF 4`}>
-        <Button
-          variant="ghost"
-          onClick={() => (step === 1 ? setExisting(null) : setStep(step - 1))}
-        >
-          <ChevronLeft />
-          Back
-        </Button>
-      </PageTop>
-      <div className="mx-auto max-w-6xl">
-        <StepDots step={step} />
-        {step === 1 && <TemplateStep value={template} onChange={setTemplate} />}{" "}
-        {step === 2 && <StyleStep />}{" "}
-        {step === 3 && <SectionsStep selected={sections} setSelected={setSections} />}{" "}
-        {step === 4 && (
-          <div>
-            <SectionHead title="Your website is ready for its debut" />
-            <div className="creator-card bg-muted p-3 sm:p-6">
-              <WebsitePreview />
-            </div>
-          </div>
-        )}
-        <div className="mt-6 flex justify-end">
+      <PageTop label="STANDARDIZED CREATOR PORTFOLIO">
+        <div className="flex flex-wrap gap-2">
+          {isPublished && (
+            <Button variant="outline" onClick={() => window.open(openUrl, "_blank", "noopener,noreferrer")}>
+              <ExternalLink />
+              View Website
+            </Button>
+          )}
           <Button
-            disabled={saving}
-            size="lg"
-            onClick={() => (step < 4 ? setStep(step + 1) : handlePublishWebsite())}
+            variant={isPublished ? "outline" : "default"}
+            disabled={loadingSite || togglingPublish || isSuspended}
+            onClick={() => void handleTogglePublish()}
           >
-            {step < 4 ? (
+            {isPublished ? (
               <>
-                Continue <ArrowRight />
+                <X />
+                {togglingPublish ? "Updating..." : "Unpublish"}
               </>
-            ) : saving ? (
-              "Publishing..."
             ) : (
               <>
-                Publish Website <Sparkles />
+                <Sparkles />
+                {togglingPublish ? "Publishing..." : "Publish Portfolio"}
               </>
             )}
           </Button>
+        </div>
+      </PageTop>
+
+      {/* Live Status Banner */}
+      <div
+        className={cn(
+          "creator-card p-5 mb-6",
+          isSuspended
+            ? "border-destructive/40 bg-destructive/5"
+            : isPublished
+              ? "border-teal/30 bg-teal-soft/40"
+              : "bg-card",
+        )}
+      >
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <span
+              className={cn(
+                "grid size-10 place-items-center rounded-full",
+                isSuspended
+                  ? "bg-destructive text-destructive-foreground"
+                  : isPublished
+                    ? "bg-teal text-primary-foreground"
+                    : "bg-muted text-muted-foreground",
+              )}
+            >
+              {isPublished ? <Check /> : <Globe2 className="size-5" />}
+            </span>
+            <div>
+              <h3 className="font-extrabold">
+                {isSuspended
+                  ? "Portfolio suspended by moderation"
+                  : isPublished
+                    ? "Your Influencers.com portfolio is live"
+                    : "Your portfolio is currently in Draft"}
+              </h3>
+              <p className="font-mono text-xs text-muted-foreground">{canonicalUrl}</p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <Badge tone={isSuspended ? "coral" : isPublished ? "teal" : "neutral"}>
+              {isSuspended ? "SUSPENDED" : isPublished ? "PUBLISHED" : "DRAFT"}
+            </Badge>
+            <span className="text-xs text-muted-foreground">
+              Approx. views: <strong className="text-foreground">{website?.visitors_count ?? 0}</strong>
+            </span>
+          </div>
+        </div>
+      </div>
+
+      <div className="grid gap-6 lg:grid-cols-[400px_1fr]">
+        {/* Left: Content & URL Settings Form */}
+        <div className="space-y-4">
+          <FormSection
+            title="Portfolio header & URL"
+            desc="Design and section layout are standardized by Influencers.com. Manage your public text and URL below."
+          >
+            <form className="grid gap-4" onSubmit={(e) => void handleSaveContent(e)}>
+              <Labeled label="Portfolio headline">
+                <Input
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  placeholder={profile.name || "Your creator name"}
+                  maxLength={200}
+                />
+              </Labeled>
+              <Labeled label="Tagline / Introduction">
+                <Textarea
+                  rows={3}
+                  value={tagline}
+                  onChange={(e) => setTagline(e.target.value)}
+                  placeholder="Short tagline shown on your portfolio banner..."
+                  maxLength={255}
+                />
+              </Labeled>
+              <Labeled label="Portfolio subdomain">
+                <div className="flex items-center rounded-md border bg-background px-3 focus-within:ring-1 focus-within:ring-ring">
+                  <input
+                    value={subdomain}
+                    onChange={(e) =>
+                      setSubdomain(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ""))
+                    }
+                    placeholder="yourname"
+                    maxLength={63}
+                    className="h-9 w-full bg-transparent text-sm outline-none font-mono"
+                  />
+                  <span className="shrink-0 text-xs text-muted-foreground font-mono">
+                    .{publicDomain}
+                  </span>
+                </div>
+                <p className="mt-1 text-[11px] text-muted-foreground">
+                  Local preview path: <span className="font-mono">/site/{cleanSub}</span>
+                </p>
+              </Labeled>
+              <Labeled label="Existing external website (optional)">
+                <Input
+                  type="url"
+                  value={externalUrl}
+                  onChange={(e) => setExternalUrl(e.target.value)}
+                  placeholder="https://yourpersonalwebsite.com"
+                  maxLength={500}
+                />
+              </Labeled>
+              <Button type="submit" disabled={saving || loadingSite} className="w-full">
+                {saving ? "Saving..." : "Save Portfolio Info"}
+              </Button>
+            </form>
+          </FormSection>
+
+          <FormSection
+            title="Portfolio content sources"
+            desc="Your live portfolio pulls verified information from your Creator Hub modules."
+          >
+            <div className="grid grid-cols-2 gap-2">
+              <Button variant="outline" size="sm" asChild className="justify-start">
+                <Link to="/profile">
+                  <UserRound /> Profile & Bio
+                </Link>
+              </Button>
+              <Button variant="outline" size="sm" asChild className="justify-start">
+                <Link to="/portfolio">
+                  <ImagePlus /> Portfolio ({portfolio.length})
+                </Link>
+              </Button>
+              <Button variant="outline" size="sm" asChild className="justify-start">
+                <Link to="/services">
+                  <BriefcaseBusiness /> Services ({services.length})
+                </Link>
+              </Button>
+              <Button variant="outline" size="sm" asChild className="justify-start">
+                <Link to="/social-media">
+                  <Share2 /> Social Accounts
+                </Link>
+              </Button>
+            </div>
+          </FormSection>
+
+          <FormSection
+            title="Custom website & custom domain"
+            desc="Dedicated custom website service"
+          >
+            <p className="text-xs leading-5 text-muted-foreground">
+              Want a bespoke custom design, special animations, or your own custom domain name?
+              Contact the Influencers.com team — custom builds are managed by our engineering team.
+            </p>
+          </FormSection>
+        </div>
+
+        {/* Right: Real-Data Standardized Portfolio Preview */}
+        <div className="space-y-2">
+          <div className="flex items-center justify-between px-1">
+            <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+              Standardized Portfolio Preview
+            </span>
+            <span className="font-mono text-xs text-muted-foreground">{displayUrlPreview(cleanSub, publicDomain)}</span>
+          </div>
+          <div className="creator-card bg-muted p-3 sm:p-5">
+            <WebsitePreview
+              titleOverride={title}
+              taglineOverride={tagline}
+              externalUrlOverride={externalUrl}
+            />
+          </div>
         </div>
       </div>
     </div>
   );
 }
-function StepDots({ step }: { step: number }) {
-  return (
-    <div className="mb-8 flex items-center gap-2">
-      {[1, 2, 3, 4].map((n) => (
-        <span
-          key={n}
-          className={cn("h-1.5 flex-1 rounded-full", n <= step ? "bg-coral" : "bg-border")}
-        />
-      ))}
-    </div>
-  );
+
+function displayUrlPreview(slug: string, domain: string): string {
+  return `https://${slug || "creator"}.${domain}`;
 }
-function ChoiceCard({
-  icon,
-  title,
-  desc,
-  onClick,
+
+function WebsitePreview({
+  compact = false,
+  titleOverride,
+  taglineOverride,
+  externalUrlOverride,
 }: {
-  icon: ReactNode;
-  title: string;
-  desc: string;
-  onClick: () => void;
+  compact?: boolean;
+  titleOverride?: string;
+  taglineOverride?: string;
+  externalUrlOverride?: string;
 }) {
-  return (
-    <button
-      onClick={onClick}
-      className="creator-card group p-6 text-left transition hover:-translate-y-1 hover:border-coral"
-    >
-      <span className="grid size-12 place-items-center rounded-md bg-coral-soft text-coral">
-        {icon}
-      </span>
-      <h3 className="mt-8 text-lg font-extrabold">{title}</h3>
-      <p className="mt-2 text-sm leading-6 text-muted-foreground">{desc}</p>
-      <ArrowRight className="mt-6 size-5 transition-transform group-hover:translate-x-1" />
-    </button>
-  );
-}
-function TemplateStep({ value, onChange }: { value: string; onChange: (v: string) => void }) {
-  return (
-    <div>
-      <SectionHead title="Choose a template that feels like you" />
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-        {websiteTemplates.map((t, i) => (
-          <button
-            key={t}
-            onClick={() => onChange(t)}
-            className={cn(
-              "overflow-hidden rounded-md border bg-card text-left transition hover:-translate-y-1",
-              value === t && "border-coral ring-2 ring-coral/20",
-            )}
-          >
-            <div
-              className={cn(
-                "aspect-[4/3] p-3",
-                i % 3 === 0 ? "bg-coral-soft" : i % 3 === 1 ? "bg-teal-soft" : "bg-secondary",
-              )}
-            >
-              <div className="h-full rounded-sm bg-card p-2 shadow-sm">
-                <span className="block h-1.5 w-1/3 bg-primary" />
-                <span className="mt-3 block h-8 bg-muted" />
-                <span className="mt-2 grid grid-cols-2 gap-1">
-                  <i className="h-6 bg-border" />
-                  <i className="h-6 bg-border" />
-                </span>
-              </div>
-            </div>
-            <div className="flex items-center justify-between p-3">
-              <strong className="text-xs">{t}</strong>
-              {value === t && <Check className="size-4 text-coral" />}
-            </div>
-          </button>
-        ))}
-      </div>
-    </div>
-  );
-}
-function StyleStep() {
-  const [font, setFont] = useState("Editorial");
-  return (
-    <div>
-      <SectionHead title="Set your visual rhythm" />
-      <div className="grid gap-5 md:grid-cols-3">
-        <OptionGroup
-          title="Typography"
-          values={["Editorial", "Modern", "Minimal"]}
-          value={font}
-          onChange={setFont}
-        />
-        <OptionGroup
-          title="Accent style"
-          values={["Coral", "Emerald", "Golden"]}
-          value="Coral"
-          onChange={() => {}}
-        />
-        <OptionGroup
-          title="Layout"
-          values={["Magazine", "Gallery", "Story"]}
-          value="Magazine"
-          onChange={() => {}}
-        />
-      </div>
-    </div>
-  );
-}
-function OptionGroup({
-  title,
-  values,
-  value,
-  onChange,
-}: {
-  title: string;
-  values: string[];
-  value: string;
-  onChange: (v: string) => void;
-}) {
-  return (
-    <div className="creator-card p-5">
-      <h3 className="mb-4 text-sm font-extrabold">{title}</h3>
-      <div className="space-y-2">
-        {values.map((v) => (
-          <button
-            key={v}
-            onClick={() => onChange(v)}
-            className={cn(
-              "flex w-full items-center justify-between rounded-md border p-3 text-xs font-bold",
-              value === v && "border-coral bg-coral-soft",
-            )}
-          >
-            {v}
-            {value === v && <Check className="size-4 text-coral" />}
-          </button>
-        ))}
-      </div>
-    </div>
-  );
-}
-function SectionsStep({
-  selected,
-  setSelected,
-}: {
-  selected: string[];
-  setSelected: (v: string[]) => void;
-}) {
-  const all = [
-    "About",
-    "Social Media",
-    "Portfolio",
-    "Services",
-    "Collaborations",
-    "Testimonials",
-    "Contact",
-  ];
-  return (
-    <div>
-      <SectionHead title="Choose what your website includes" />
-      <div className="creator-card grid gap-2 p-5 sm:grid-cols-2">
-        {all.map((s) => (
-          <label
-            key={s}
-            className="flex cursor-pointer items-center gap-3 rounded-md border p-4 text-sm font-bold"
-          >
-            <Checkbox
-              checked={selected.includes(s)}
-              onCheckedChange={() =>
-                setSelected(
-                  selected.includes(s) ? selected.filter((x) => x !== s) : [...selected, s],
-                )
-              }
-            />
-            {s}
-          </label>
-        ))}
-      </div>
-    </div>
-  );
-}
-function WebsitePreview({ compact = false }: { compact?: boolean }) {
-  const { profile, portfolio } = useCurrentCreator();
-  const firstName = (profile.name || "Creator").split(" ")[0];
+  const { profile, portfolio, services } = useCurrentCreator();
+  const displayTitle = (titleOverride ?? "").trim() || profile.name || "Creator";
+  const displayTagline = (taglineOverride ?? "").trim() || profile.bio || "Creator Portfolio";
   const items = portfolio.slice(0, 3);
+  const topServices = services.slice(0, 2);
+
   return (
     <div
       className={cn(
@@ -2786,265 +2723,79 @@ function WebsitePreview({ compact = false }: { compact?: boolean }) {
       )}
     >
       <div className="flex items-center justify-between border-b px-4 py-3">
-        <strong className="font-display">{firstName}.</strong>
-        <span className="text-[9px] font-bold">WORK · ABOUT · CONTACT</span>
+        <strong className="font-display truncate">{displayTitle}</strong>
+        <span className="text-[9px] font-bold tracking-wider text-muted-foreground">
+          ABOUT · WORK · SERVICES · CONTACT
+        </span>
       </div>
       <div className="relative aspect-[16/9] overflow-hidden">
-        <CreatorCover src={profile.cover} alt="Website cover photo" />
-        <div className="absolute inset-0 bg-primary/30" />
-        <div className="absolute inset-x-0 bottom-0 p-5 text-primary-foreground sm:p-8">
-          <p className="text-[9px] font-bold uppercase">{profile.category.toUpperCase()}</p>
-          <h3 className={cn("mt-1 font-display", compact ? "text-2xl" : "text-3xl sm:text-5xl")}>
-            Stories rooted in place.
-          </h3>
+        <CreatorCover src={profile.cover} alt="Portfolio banner" />
+        <div className="absolute inset-0 bg-primary/45" />
+        <div className="absolute inset-x-0 bottom-0 flex items-end gap-3 p-5 text-primary-foreground sm:p-7">
+          {!compact && (
+            <CreatorAvatar
+              src={profile.photo}
+              name={displayTitle}
+              className="size-14 shrink-0 rounded-xl border-2 border-white/80 object-cover shadow"
+            />
+          )}
+          <div className="min-w-0">
+            <p className="text-[9px] font-bold uppercase tracking-wider opacity-90">
+              {profile.category.toUpperCase()} · {profile.location}
+            </p>
+            <h3 className={cn("mt-1 font-display truncate", compact ? "text-2xl" : "text-2xl sm:text-4xl")}>
+              {displayTitle}
+            </h3>
+            <p className="mt-1 line-clamp-2 text-xs text-primary-foreground/85">{displayTagline}</p>
+          </div>
         </div>
       </div>
+
+      {!compact && profile.about && (
+        <div className="border-b px-4 py-3 text-xs leading-5 text-muted-foreground">
+          <p className="line-clamp-2">{profile.about}</p>
+        </div>
+      )}
+
       <div className="grid grid-cols-3 gap-2 p-3">
         {items.length > 0 ? (
           items.map((p) => (
-            <img
-              key={p.id}
-              src={p.image}
-              alt=""
-              className="aspect-square w-full rounded-sm object-cover"
-            />
+            <div key={p.id} className="overflow-hidden rounded-sm border bg-muted/40">
+              <img src={p.image} alt={p.title} className="aspect-square w-full object-cover" />
+              {!compact && (
+                <p className="truncate px-1.5 py-1 text-[10px] font-semibold">{p.title}</p>
+              )}
+            </div>
           ))
         ) : (
           <div className="col-span-3 flex h-24 items-center justify-center rounded-sm border border-dashed text-xs text-muted-foreground">
-            No portfolio items yet
+            Add portfolio projects in the Portfolio tab to display them here
           </div>
         )}
       </div>
-    </div>
-  );
-}
 
-function WebsiteLive({
-  onEdit,
-  onUnpublished,
-}: {
-  onEdit: () => void;
-  onUnpublished?: () => void;
-}) {
-  const { profile, refreshProfile } = useCurrentCreator();
-  const isDemo = demoAuth.isDemoUser();
-  const visitorsCount = isDemo ? "8,642" : "0";
-  const [domain, setDomain] = useState(false);
-  const [templateOpen, setTemplateOpen] = useState(false);
-  const [selectedTemplate, setSelectedTemplate] = useState("Travel");
-  const [savingTemplate, setSavingTemplate] = useState(false);
-  const [seoOpen, setSeoOpen] = useState(false);
-  const [seoTitle, setSeoTitle] = useState(
-    profile.name ? `${profile.name} — Official Portfolio & Media Kit` : "",
-  );
-  const [seoDesc, setSeoDesc] = useState(
-    profile.bio || "Official creator website and brand collaboration portfolio.",
-  );
-  const [savingSeo, setSavingSeo] = useState(false);
-
-  const handleApplyTemplate = async (tmpl: string) => {
-    try {
-      setSavingTemplate(true);
-      setSelectedTemplate(tmpl);
-      await creatorApi.updateWebsite({ template: tmpl });
-      toast.success(`Template updated to ${tmpl}`);
-      setTemplateOpen(false);
-      await refreshProfile();
-    } catch (err: any) {
-      toast.error(err?.response?.data?.detail || "Failed to update template.");
-    } finally {
-      setSavingTemplate(false);
-    }
-  };
-
-  const handleSaveSeo = async () => {
-    try {
-      setSavingSeo(true);
-      await creatorApi.updateWebsite({
-        title: seoTitle.trim(),
-        tagline: seoDesc.trim(),
-      });
-      toast.success("SEO and metadata settings updated!");
-      setSeoOpen(false);
-      await refreshProfile();
-    } catch (err: any) {
-      toast.error(err?.response?.data?.detail || "Failed to save SEO settings.");
-    } finally {
-      setSavingSeo(false);
-    }
-  };
-
-  const handleViewWebsite = () => {
-    const cleanHandle = (profile.handle || "ananya").replace(/^@/, "");
-    const marketplaceBase = (
-      (import.meta as any).env?.VITE_MARKETPLACE_URL || "http://localhost:8082"
-    ).replace(/\/+$/, "");
-    const url = profile.websiteUrl?.startsWith("http")
-      ? profile.websiteUrl
-      : `${marketplaceBase}/creator/${cleanHandle}`;
-    window.open(url, "_blank", "noopener,noreferrer");
-  };
-
-  return (
-    <div>
-      <DomainDialog open={domain} onOpenChange={setDomain} />
-      <PageTop label="PUBLISHED & GROWING">
-        <div className="flex gap-2">
-          <Button variant="outline" onClick={handleViewWebsite}>
-            <ExternalLink />
-            View Website
-          </Button>
-          <Button onClick={onEdit}>
-            <Pencil />
-            Edit Website
-          </Button>
+      {!compact && (topServices.length > 0 || externalUrlOverride) && (
+        <div className="border-t bg-muted/20 px-4 py-3 space-y-2">
+          {topServices.length > 0 && (
+            <div className="flex flex-wrap gap-2">
+              {topServices.map((s) => (
+                <span
+                  key={s.id}
+                  className="rounded-md border bg-card px-2.5 py-1 text-[11px] font-semibold"
+                >
+                  {s.name}
+                  {s.price ? ` · ${formatMoney(s.price)}` : ""}
+                </span>
+              ))}
+            </div>
+          )}
+          {externalUrlOverride?.trim() && (
+            <p className="text-[11px] text-muted-foreground truncate">
+              External Website: <span className="font-mono underline">{externalUrlOverride.trim()}</span>
+            </p>
+          )}
         </div>
-      </PageTop>
-      <div className="creator-card border-teal/30 bg-teal-soft/40 p-5">
-        <div className="flex items-center gap-3">
-          <span className="grid size-10 place-items-center rounded-full bg-teal text-primary-foreground">
-            <Check />
-          </span>
-          <div>
-            <h3 className="font-extrabold">Your website is live</h3>
-            <p className="text-xs text-muted-foreground">{profile.websiteUrl}</p>
-          </div>
-          <Badge tone="teal">LIVE</Badge>
-        </div>
-      </div>
-      <div className="mt-5 grid gap-3 sm:grid-cols-4">
-        <QuickMetric label="Website visitors" value={visitorsCount} detail="Last 30 days" />
-        <QuickMetric label="Status" value="Live" detail="Everything looks good" />
-        <QuickMetric label="Last updated" value="Today" detail={isDemo ? "10:22 AM" : "Just now"} />
-        <QuickMetric label="Template" value={selectedTemplate} detail="Editorial style" />
-      </div>
-      <div className="mt-6 grid gap-6 lg:grid-cols-[1fr_360px]">
-        <div className="creator-card bg-muted p-3 sm:p-5">
-          <WebsitePreview />
-        </div>
-        <div className="space-y-4">
-          <FormSection title="Website controls" desc="Manage your public site.">
-            <Button
-              variant="outline"
-              className="w-full justify-start"
-              onClick={() => setTemplateOpen(true)}
-            >
-              <Palette />
-              Change Template
-            </Button>
-            <Button
-              variant="outline"
-              className="w-full justify-start"
-              onClick={() => setSeoOpen(true)}
-            >
-              <Search />
-              SEO Settings
-            </Button>
-            <Button
-              variant="outline"
-              className="w-full justify-start"
-              onClick={async () => {
-                try {
-                  await creatorApi.updateWebsite({ status: "DRAFT", is_published: false });
-                  toast.info("Website unpublished");
-                  onUnpublished?.();
-                } catch (err: any) {
-                  toast.error(err?.response?.data?.detail || "Failed to unpublish website.");
-                }
-              }}
-            >
-              <X />
-              Unpublish
-            </Button>
-          </FormSection>
-          <FormSection title="Domain settings" desc="Using Influencers.com domain">
-            <p className="text-sm font-bold">{profile.websiteUrl}</p>
-            <Button className="w-full" onClick={() => setDomain(true)}>
-              <Globe2 />
-              Connect your custom domain
-            </Button>
-          </FormSection>
-        </div>
-      </div>
-
-      {/* Template Chooser Dialog */}
-      <Dialog open={templateOpen} onOpenChange={setTemplateOpen}>
-        <DialogContent className="max-w-md">
-          <DialogHeader>
-            <DialogTitle>Change Website Template</DialogTitle>
-            <DialogDescription>
-              Select an editorial layout theme for your creator site.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="grid grid-cols-2 gap-2.5 py-3">
-            {websiteTemplates.map((tmpl) => (
-              <button
-                type="button"
-                key={tmpl}
-                onClick={() => setSelectedTemplate(tmpl)}
-                className={cn(
-                  "flex flex-col items-start gap-1 rounded-md border p-3 text-left transition",
-                  selectedTemplate === tmpl
-                    ? "border-coral bg-coral-soft/50 ring-1 ring-coral"
-                    : "hover:bg-muted",
-                )}
-              >
-                <span className="text-xs font-bold">{tmpl}</span>
-                <span className="text-[10px] text-muted-foreground">Modern responsive layout</span>
-              </button>
-            ))}
-          </div>
-          <DialogFooter>
-            <Button
-              variant="outline"
-              onClick={() => setTemplateOpen(false)}
-              disabled={savingTemplate}
-            >
-              Cancel
-            </Button>
-            <Button onClick={() => handleApplyTemplate(selectedTemplate)} disabled={savingTemplate}>
-              {savingTemplate ? "Applying..." : "Apply Template"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* SEO Settings Dialog */}
-      <Dialog open={seoOpen} onOpenChange={setSeoOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>SEO & Social Metadata</DialogTitle>
-            <DialogDescription>
-              Configure how your creator site appears in search results and social previews.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="grid gap-3 py-2">
-            <Labeled label="Page title">
-              <Input
-                placeholder="Name — Creator Portfolio"
-                value={seoTitle}
-                onChange={(e) => setSeoTitle(e.target.value)}
-              />
-            </Labeled>
-            <Labeled label="Meta description">
-              <Textarea
-                placeholder="Brief summary shown in Google search snippets..."
-                value={seoDesc}
-                onChange={(e) => setSeoDesc(e.target.value)}
-                rows={3}
-              />
-            </Labeled>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setSeoOpen(false)} disabled={savingSeo}>
-              Cancel
-            </Button>
-            <Button onClick={handleSaveSeo} disabled={savingSeo}>
-              {savingSeo ? "Saving..." : "Save SEO Settings"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      )}
     </div>
   );
 }
