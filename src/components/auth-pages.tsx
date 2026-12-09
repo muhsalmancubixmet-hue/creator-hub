@@ -41,10 +41,53 @@ function Shell({ title, sub, children }: { title: string; sub: string; children:
   );
 }
 
+const BUSINESS_HUB_URL = (
+  (import.meta as any).env?.VITE_BUSINESS_HUB_URL || "http://localhost:8083"
+).replace(/\/+$/, "");
+
+function extractAuthError(err: any, genericFallback: string): {
+  detail: string;
+  accountPortal?: string | undefined;
+  status?: number | undefined;
+} {
+  const statusCode: number | undefined = err?.response?.status;
+  const data = err?.response?.data;
+  const rawDetail = data?.detail;
+  const detailText = Array.isArray(rawDetail)
+    ? String(rawDetail[0] || "")
+    : typeof rawDetail === "string"
+      ? rawDetail
+      : "";
+  const rawPortal = data?.account_portal;
+  const accountPortal = Array.isArray(rawPortal)
+    ? String(rawPortal[0] || "")
+    : typeof rawPortal === "string"
+      ? rawPortal
+      : undefined;
+
+  if (detailText) {
+    return { detail: detailText, accountPortal, status: statusCode };
+  }
+  if (statusCode === 429) {
+    return {
+      detail: "Too many attempts. Please wait a minute and try again.",
+      status: statusCode,
+    };
+  }
+  if (!err?.response) {
+    return {
+      detail: "Unable to reach the authentication server. Please check your connection and retry.",
+      status: statusCode,
+    };
+  }
+  return { detail: genericFallback, accountPortal, status: statusCode };
+}
+
 export function LoginPage() {
   const navigate = useNavigate();
   const [loading, setLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
+  const [portalMismatch, setPortalMismatch] = useState<string | null>(null);
 
   const handleLogin = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -57,6 +100,7 @@ export function LoginPage() {
       return;
     }
 
+    setPortalMismatch(null);
     setLoading(true);
     try {
       await authService.login({ email, password });
@@ -64,8 +108,14 @@ export function LoginPage() {
       toast.success("Welcome back!");
       void navigate({ to: "/" });
     } catch (err: any) {
-      const msg = err.response?.data?.detail || "Invalid email or password";
-      toast.error(msg);
+      const parsed = extractAuthError(err, "Invalid email or password.");
+      if (
+        parsed.accountPortal === "business" ||
+        parsed.detail.toLowerCase().includes("registered as a business account")
+      ) {
+        setPortalMismatch(parsed.detail);
+      }
+      toast.error(parsed.detail);
     } finally {
       setLoading(false);
     }
@@ -74,6 +124,17 @@ export function LoginPage() {
   return (
     <Shell title="Welcome back" sub="Sign in to your creator workspace.">
       <form className="grid gap-4" onSubmit={handleLogin}>
+        {portalMismatch && (
+          <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3.5 text-xs space-y-2.5">
+            <div className="flex items-start gap-2 text-foreground">
+              <AlertCircle className="size-4 shrink-0 text-amber-600 mt-0.5" />
+              <p className="leading-relaxed">{portalMismatch}</p>
+            </div>
+            <Button size="sm" variant="outline" className="w-full font-bold" asChild>
+              <a href={`${BUSINESS_HUB_URL}/login`}>Continue to Business Suite</a>
+            </Button>
+          </div>
+        )}
         <label className="grid gap-2 text-xs font-bold">
           Email
           <Input name="email" type="email" placeholder="you@example.com" required autoFocus />
@@ -120,6 +181,12 @@ export function LoginPage() {
         <Link to="/signup" className="font-bold text-foreground underline">
           Create an account
         </Link>
+      </p>
+      <p className="mt-2 text-center text-xs text-muted-foreground">
+        Brand or business account?{" "}
+        <a href={`${BUSINESS_HUB_URL}/login`} className="font-semibold text-coral hover:underline">
+          Sign in to Business Suite
+        </a>
       </p>
     </Shell>
   );
@@ -257,9 +324,8 @@ export function ForgotPasswordPage() {
       setSentTo(clean);
       toast.success(res.detail || "Check your email for a password reset link.");
     } catch (err: any) {
-      const msg =
-        err.response?.data?.detail || "Too many requests. Please wait a minute and try again.";
-      toast.error(msg);
+      const parsed = extractAuthError(err, "Unable to process your reset request right now.");
+      toast.error(parsed.detail);
     } finally {
       setLoading(false);
     }
@@ -320,6 +386,15 @@ export function ForgotPasswordPage() {
         <Link to="/login" className="inline-flex items-center gap-1 font-bold text-foreground hover:underline">
           <ArrowLeft className="size-3.5" /> Back to Sign In
         </Link>
+      </p>
+      <p className="mt-2 text-center text-xs text-muted-foreground">
+        Looking for Business Suite?{" "}
+        <a
+          href={`${BUSINESS_HUB_URL}/forgot-password`}
+          className="font-semibold text-coral hover:underline"
+        >
+          Reset Business password
+        </a>
       </p>
     </Shell>
   );
