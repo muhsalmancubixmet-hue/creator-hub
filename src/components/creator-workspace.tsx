@@ -930,7 +930,11 @@ function WebsitePrompt() {
       .catch(() => {});
   }, []);
 
-  const isLive = Boolean(site?.is_published || site?.status === "PUBLISHED" || profile.websiteStatus === "published");
+  const isLive = Boolean(
+    (site
+      ? site.is_published && site.status !== "DRAFT" && site.status !== "SUSPENDED"
+      : profile.websiteStatus === "published"),
+  );
   const cleanHandle = (site?.subdomain || profile.handle || profile.name || "creator")
     .replace(/^@/, "")
     .toLowerCase()
@@ -2446,7 +2450,9 @@ function WebsitePage() {
   const canonicalUrl = `https://${cleanSub}.${publicDomain}`;
   const openUrl = getPortfolioOpenUrl(cleanSub);
   const isSuspended = website?.status === "SUSPENDED";
-  const isPublished = Boolean(website?.is_published && website?.status !== "SUSPENDED");
+  const isPublished = Boolean(
+    website?.is_published && website?.status !== "DRAFT" && website?.status !== "SUSPENDED",
+  );
 
   const handleSaveContent = async (e?: React.FormEvent) => {
     e?.preventDefault();
