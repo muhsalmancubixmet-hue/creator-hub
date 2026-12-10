@@ -390,9 +390,9 @@ function CreatorSidebar() {
           <CreatorAvatar
             src={profile.photo}
             name={profile.name}
-            className="size-9 rounded-md object-cover"
+            className="size-9 shrink-0 rounded-md object-cover"
           />
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1">
             <p className="truncate text-xs font-bold text-sidebar-accent-foreground">
               {profile.name}
             </p>
@@ -400,7 +400,7 @@ function CreatorSidebar() {
               {profile.handle || "Creator"}
             </p>
           </div>
-          <ChevronRight className="ml-auto size-4 text-sidebar-foreground/50" />
+          <ChevronRight className="ml-auto size-4 shrink-0 text-sidebar-foreground/50" />
         </Link>
       </div>
     </aside>
@@ -422,7 +422,7 @@ function CreatorHeader({
   const unreadCount = notifications.filter((n) => n.unread).length;
   return (
     <header className="sticky top-0 z-30 border-b bg-background/90 backdrop-blur-xl">
-      <div className="grid h-[72px] grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 px-4 sm:px-6 lg:px-8">
+      <div className="grid h-[72px] grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 px-3 sm:gap-3 sm:px-6 lg:px-8">
         <Button
           className="lg:hidden"
           variant="ghost"
@@ -438,7 +438,7 @@ function CreatorHeader({
             {titles[page].subtitle}
           </p>
         </div>
-        <div className="flex shrink-0 items-center gap-1.5">
+        <div className="flex shrink-0 items-center gap-0.5 sm:gap-1.5">
           <Button
             variant="outline"
             className="hidden w-48 justify-start text-muted-foreground xl:flex"
@@ -566,7 +566,7 @@ function MobileNavigation({ onMore }: { onMore: () => void }) {
             )}
           >
             <Icon className="size-5" />
-            <span className="truncate">{n.label.replace("My ", "")}</span>
+            <span className="block max-w-full truncate">{n.label.replace("My ", "")}</span>
           </Link>
         );
       })}
@@ -574,7 +574,7 @@ function MobileNavigation({ onMore }: { onMore: () => void }) {
         type="button"
         onClick={onMore}
         aria-label="Open more navigation options"
-        className="flex flex-col items-center gap-1 py-1 text-[10px] font-semibold text-muted-foreground"
+        className="flex min-w-0 flex-col items-center gap-1 py-1 text-[10px] font-semibold text-muted-foreground"
       >
         <MoreHorizontal className="size-5" />
         More
@@ -673,7 +673,7 @@ function SearchDialog({
         onOpenChange(next);
       }}
     >
-      <DialogContent className="top-[15%] translate-y-0 p-0 sm:max-w-xl">
+      <DialogContent className="w-[calc(100%-2rem)] max-h-[80dvh] flex flex-col top-[15%] translate-y-0 p-0 sm:max-w-xl">
         <DialogHeader className="sr-only">
           <DialogTitle>Search workspace</DialogTitle>
           <DialogDescription>Find pages, opportunities, services and inquiries.</DialogDescription>
@@ -1250,7 +1250,7 @@ function WebsitePrompt() {
       <div className="creator-card relative min-h-[300px] overflow-hidden bg-teal-soft/60 border border-teal/20 p-6 sm:p-8 flex flex-col justify-between">
         <div className="absolute right-[-4%] top-[-20%] size-64 rotate-12 rounded-full border-[34px] border-teal/10 pointer-events-none" />
         <div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Badge tone="teal">
               <Globe2 className="size-3" />
               YOUR SPACE, YOUR STORY
@@ -1267,9 +1267,9 @@ function WebsitePrompt() {
             Your portfolio, bio, social media stats, and booking services are live for brand
             partners at:
           </p>
-          <div className="mt-3 inline-flex items-center gap-2 rounded-lg bg-card/80 px-3 py-1.5 border text-xs font-mono font-medium shadow-sm">
-            <Globe2 className="size-3.5 text-teal" />
-            <span className="font-bold text-foreground">{displayDomain}</span>
+          <div className="mt-3 flex w-fit max-w-full items-center gap-2 rounded-lg bg-card/80 px-3 py-1.5 border text-xs font-mono font-medium shadow-sm">
+            <Globe2 className="size-3.5 shrink-0 text-teal" />
+            <span className="min-w-0 truncate font-bold text-foreground">{displayDomain}</span>
           </div>
         </div>
         <div className="mt-6 flex flex-wrap items-center gap-3">
@@ -1326,14 +1326,14 @@ function ProfilePreview({ locationOverride }: { locationOverride?: string } = {}
           fallbackClassName="text-xl font-black"
         />
         <div className="mt-3 flex items-start justify-between gap-3">
-          <div>
-            <h3 className="flex items-center gap-1 text-lg font-extrabold">
-              {profile.name}
+          <div className="min-w-0">
+            <h3 className="flex min-w-0 items-center gap-1 text-lg font-extrabold">
+              <span className="truncate">{profile.name}</span>
               {profile.verified && (
-                <BadgeCheck className="size-4 text-teal" aria-label="Verified creator" />
+                <BadgeCheck className="size-4 shrink-0 text-teal" aria-label="Verified creator" />
               )}
             </h3>
-            <p className="text-xs text-muted-foreground">{profile.category}</p>
+            <p className="truncate text-xs text-muted-foreground">{profile.category}</p>
           </div>
           {profile.verified ? (
             <Badge tone="teal">VERIFIED</Badge>
@@ -1376,7 +1376,7 @@ function ProfilePreview({ locationOverride }: { locationOverride?: string } = {}
 
 function Labeled({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <label className="grid gap-2 text-xs font-bold">
+    <label className="grid min-w-0 gap-2 text-xs font-bold">
       <span>{label}</span>
       {children}
     </label>
@@ -1523,7 +1523,7 @@ function ProfilePage() {
   };
 
   return (
-    <div>
+    <div className={cn(isDirty && "pb-16 lg:pb-0")}>
       <PageTop
         label="MAKE A STRONG FIRST IMPRESSION"
         badge={isDirty ? <Badge tone="coral">Unsaved changes</Badge> : undefined}
@@ -1551,7 +1551,7 @@ function ProfilePage() {
       {avatar.input}
       {cover.input}
       <div className="grid gap-6 xl:grid-cols-[1fr_360px]">
-        <div className="space-y-6">
+        <div className="min-w-0 space-y-6">
           <FormSection
             title="Basic information"
             desc="The essentials shown across your public profile."
@@ -1575,7 +1575,7 @@ function ProfilePage() {
                   {avatar.uploading ? <Loader2 className="size-4 animate-spin" /> : <Camera />}
                 </Button>
               </div>
-              <div className="grid flex-1 gap-4 sm:grid-cols-2">
+              <div className="grid min-w-0 flex-1 gap-4 sm:grid-cols-2">
                 <Labeled label="Full name *">
                   <Input
                     value={fullName}
@@ -1701,7 +1701,7 @@ function ProfilePage() {
         </div>
       </div>
       {isDirty && (
-        <div className="fixed inset-x-0 bottom-16 z-30 border-t bg-background/95 p-3 backdrop-blur-md lg:hidden">
+        <div className="fixed inset-x-0 bottom-[calc(3.75rem+env(safe-area-inset-bottom))] z-30 border-t bg-background/95 p-3 backdrop-blur-md lg:hidden">
           <Button
             className="w-full"
             disabled={saving || avatar.uploading || cover.uploading}
@@ -2277,7 +2277,7 @@ function AddSocial({
               }}
             />
           </Labeled>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <Labeled label="Followers count">
               <Input
                 type="number"
@@ -2558,7 +2558,7 @@ function PortfolioGrid({
                 <Badge tone="dark">{p.format}</Badge>
               </span>
               <span className="absolute inset-x-0 bottom-0 p-3 text-primary-foreground sm:p-4">
-                <strong className="block text-sm sm:text-base">{p.title}</strong>
+                <strong className="line-clamp-2 text-sm sm:text-base">{p.title}</strong>
                 <span className="mt-1 hidden text-xs text-primary-foreground/70 sm:block">
                   {p.brand} · {p.views} views
                 </span>
@@ -2639,7 +2639,7 @@ function PortfolioPreview({
           }
         }}
       >
-        <DialogContent className="overflow-hidden p-0 sm:max-w-3xl">
+        <DialogContent className="w-[calc(100%-2rem)] max-h-[90dvh] overflow-y-auto p-0 sm:max-w-3xl">
           <DialogHeader className="sr-only">
             <DialogTitle>{item?.title || "Portfolio item"}</DialogTitle>
             <DialogDescription>
@@ -3376,10 +3376,10 @@ function WebsitePage() {
         )}
       >
         <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-3 min-w-0">
             <span
               className={cn(
-                "grid size-10 place-items-center rounded-full",
+                "grid size-10 shrink-0 place-items-center rounded-full",
                 isSuspended
                   ? "bg-destructive text-destructive-foreground"
                   : isPublished
@@ -3389,7 +3389,7 @@ function WebsitePage() {
             >
               {isPublished ? <Check /> : <Globe2 className="size-5" />}
             </span>
-            <div>
+            <div className="min-w-0">
               <h3 className="font-extrabold">
                 {isSuspended
                   ? "Portfolio suspended by moderation"
@@ -3397,7 +3397,7 @@ function WebsitePage() {
                     ? "Your Influencers.com portfolio is live"
                     : "Your portfolio is currently in Draft"}
               </h3>
-              <p className="font-mono text-xs text-muted-foreground">{canonicalUrl}</p>
+              <p className="break-all font-mono text-xs text-muted-foreground">{canonicalUrl}</p>
             </div>
           </div>
           <div className="flex items-center gap-2">
@@ -3412,9 +3412,9 @@ function WebsitePage() {
         </div>
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-[400px_1fr]">
+      <div className="grid gap-6 lg:grid-cols-[340px_minmax(0,1fr)] xl:grid-cols-[400px_minmax(0,1fr)]">
         {/* Left: Content & URL Settings Form */}
-        <div className="space-y-4">
+        <div className="min-w-0 space-y-4">
           <FormSection
             title="Portfolio header & URL"
             desc="Design and section layout are standardized by Influencers.com. Manage your public text and URL below."
@@ -3449,7 +3449,7 @@ function WebsitePage() {
                     }
                     placeholder="yourname"
                     maxLength={63}
-                    className="h-9 w-full bg-transparent text-sm outline-none font-mono"
+                    className="h-9 min-w-0 w-full bg-transparent text-sm outline-none font-mono"
                   />
                   <span className="shrink-0 text-xs text-muted-foreground font-mono">
                     .{publicDomain}
@@ -3475,7 +3475,7 @@ function WebsitePage() {
             title="Portfolio content sources"
             desc="Your live portfolio pulls verified information from your Creator Hub modules."
           >
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               <Button variant="outline" size="sm" asChild className="justify-start">
                 <Link to="/profile">
                   <UserRound /> Profile & Bio
@@ -3520,12 +3520,12 @@ function WebsitePage() {
         </div>
 
         {/* Right: Real-Data Standardized Portfolio Preview */}
-        <div className="space-y-2">
+        <div className="min-w-0 space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-2 px-1">
             <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
               Standardized Portfolio Preview
             </span>
-            <span className="font-mono text-xs text-muted-foreground">
+            <span className="break-all font-mono text-xs text-muted-foreground">
               {displayUrlPreview(cleanSub, publicDomain)}
             </span>
           </div>
@@ -3641,15 +3641,15 @@ function WebsitePreview({
           ABOUT · WORK · SERVICES · CONTACT
         </span>
       </div>
-      <div className="relative aspect-[16/9] overflow-hidden">
+      <div className="relative min-h-[190px] overflow-hidden sm:min-h-0 sm:aspect-[16/9]">
         <CreatorCover src={profile.cover} alt="Portfolio banner" />
         <div className="absolute inset-0 bg-primary/45" />
-        <div className="absolute inset-x-0 bottom-0 flex items-end gap-3 p-5 text-primary-foreground sm:p-7">
+        <div className="absolute inset-x-0 bottom-0 flex items-end gap-3 p-3.5 text-primary-foreground sm:p-7">
           {!compact && (
             <CreatorAvatar
               src={profile.photo}
               name={displayTitle}
-              className="size-14 shrink-0 rounded-xl border-2 border-white/80 object-cover shadow"
+              className="size-10 shrink-0 rounded-xl border-2 border-white/80 object-cover shadow sm:size-14"
             />
           )}
           <div className="min-w-0">
@@ -3870,7 +3870,7 @@ function MediaKitPage() {
         </div>
       </PageTop>
       <div className="grid gap-6 xl:grid-cols-[1fr_300px]">
-        <div id="media-kit-preview-container">
+        <div id="media-kit-preview-container" className="min-w-0">
           <MediaKitPreview />
         </div>
         <div className="space-y-4">
@@ -3960,7 +3960,7 @@ function MediaKitPreview() {
   return (
     <div className="creator-card overflow-hidden">
       <div className="grid md:min-h-[760px] md:grid-cols-[.75fr_1.25fr]">
-        <div className="bg-primary p-7 text-primary-foreground">
+        <div className="min-w-0 bg-primary p-7 text-primary-foreground">
           <p className="text-xs font-bold text-coral">MEDIA KIT</p>
           <CreatorAvatar
             src={profile.photo}
@@ -3973,12 +3973,12 @@ function MediaKitPreview() {
           {(profile.location || profile.email || profile.profileUrl) && (
             <div className="mt-8 space-y-4 border-t border-primary-foreground/15 pt-6 text-xs">
               {profile.location && <p>{profile.location}</p>}
-              {profile.email && <p>{profile.email}</p>}
+              {profile.email && <p className="break-all">{profile.email}</p>}
               {profile.profileUrl && <p className="break-all">{profile.profileUrl}</p>}
             </div>
           )}
         </div>
-        <div className="p-6 sm:p-9">
+        <div className="min-w-0 p-6 sm:p-9">
           <Badge tone="coral">CREATOR</Badge>
           <h3 className="mt-5 font-display text-3xl">
             {profile.bio ||
@@ -4200,7 +4200,7 @@ function OpportunitiesPage({ initialApplyId }: { initialApplyId?: string } = {})
   const [trustBrand, setTrustBrand] = useState<string | null>(null);
   const [pitchStudioOpen, setPitchStudioOpen] = useState(false);
   const [view, setView] = useState<"list" | "map" | "split">(() =>
-    typeof window !== "undefined" && window.innerWidth < 1024 ? "list" : "split",
+    typeof window !== "undefined" && window.innerWidth < 1280 ? "list" : "split",
   );
   const [search, setSearch] = useState("");
   const [cat, setCat] = useState("all");
@@ -4214,7 +4214,7 @@ function OpportunitiesPage({ initialApplyId }: { initialApplyId?: string } = {})
   useEffect(() => {
     if (typeof window === "undefined") return;
     const onResize = () => {
-      if (window.innerWidth < 1024) {
+      if (window.innerWidth < 1280) {
         setView((v) => (v === "split" ? "list" : v));
       }
     };
@@ -4569,7 +4569,7 @@ function OpportunitiesPage({ initialApplyId }: { initialApplyId?: string } = {})
           <TabsList>
             <TabsTrigger value="list">List</TabsTrigger>
             <TabsTrigger value="map">Map</TabsTrigger>
-            <TabsTrigger value="split" className="hidden lg:inline-flex">
+            <TabsTrigger value="split" className="hidden xl:inline-flex">
               Split
             </TabsTrigger>
           </TabsList>
@@ -4590,18 +4590,20 @@ function OpportunitiesPage({ initialApplyId }: { initialApplyId?: string } = {})
         <div
           className={cn(
             "grid gap-6 min-w-0",
-            view === "split" && "lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]",
+            view === "split" && "xl:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]",
           )}
         >
           {view !== "list" && (
             <div
               className={cn(
                 "creator-card overflow-hidden p-0 min-w-0",
-                view === "split" && "lg:sticky lg:top-24 lg:self-start",
+                view === "split" && "xl:sticky xl:top-24 xl:self-start",
               )}
             >
               <Suspense
-                fallback={<div className="h-[420px] w-full animate-pulse bg-muted lg:h-[560px]" />}
+                fallback={
+                  <div className="h-[320px] w-full animate-pulse bg-muted sm:h-[420px] lg:h-[560px]" />
+                }
               >
                 <LazyWorldMap
                   markers={markers}
@@ -4610,7 +4612,7 @@ function OpportunitiesPage({ initialApplyId }: { initialApplyId?: string } = {})
                     loc && loc.level !== "country" && loc.level !== "region" ? radius : undefined
                   }
                   onSelect={setFocus}
-                  className="h-[420px] w-full lg:h-[560px]"
+                  className="h-[320px] w-full sm:h-[420px] lg:h-[560px]"
                 />
               </Suspense>
             </div>
@@ -5131,8 +5133,8 @@ function SettingsPage() {
   return (
     <div>
       <PageTop label="MAKE THE WORKSPACE YOURS" />
-      <div className="grid gap-6 lg:grid-cols-[220px_1fr]">
-        <aside className="creator-card h-fit p-2 overflow-x-auto">
+      <div className="grid gap-6 lg:grid-cols-[220px_minmax(0,1fr)]">
+        <aside className="creator-card min-w-0 h-fit p-2 overflow-x-auto">
           <div className="flex gap-1 lg:flex-col" role="tablist" aria-label="Settings sections">
             {tabs.map((tab) => (
               <button
@@ -5152,7 +5154,7 @@ function SettingsPage() {
           </div>
         </aside>
 
-        <div className="space-y-6">
+        <div className="min-w-0 space-y-6">
           {activeTab === "Account" && (
             <FormSection title="Account" desc="Your creator account details.">
               <div className="grid gap-4 sm:grid-cols-2">
@@ -5508,7 +5510,7 @@ function SettingToggle({
   const switchId = useId();
   return (
     <div className="flex items-center justify-between gap-4 border-b pb-4 last:border-0 last:pb-0">
-      <label htmlFor={switchId} className="cursor-pointer">
+      <label htmlFor={switchId} className="min-w-0 cursor-pointer">
         <p className="text-sm font-bold">{title}</p>
         <p className="text-xs text-muted-foreground">{desc}</p>
       </label>

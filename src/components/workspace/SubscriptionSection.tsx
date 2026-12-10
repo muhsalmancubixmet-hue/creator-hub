@@ -268,15 +268,15 @@ export default function SubscriptionSection() {
                 )}
               >
                 {!isFreePlan && (
-                  <div className="absolute -top-3 right-6">
+                  <div className="absolute -top-3 right-4 sm:right-6">
                     <span className="rounded-full bg-coral px-3 py-1 text-[10px] font-extrabold uppercase tracking-wide text-primary-foreground shadow-xs">
                       Recommended for Monetization
                     </span>
                   </div>
                 )}
 
-                <div className="flex items-start justify-between">
-                  <div>
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
                     <p
                       className={cn(
                         "text-xs font-bold uppercase tracking-wider",

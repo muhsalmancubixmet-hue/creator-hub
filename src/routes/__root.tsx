@@ -245,7 +245,7 @@ function RootComponent() {
         >
           <h1 className="font-display text-2xl">Session check failed</h1>
           <p className="text-sm text-muted-foreground">{errorMessage}</p>
-          <div className="flex justify-center gap-2">
+          <div className="flex flex-wrap justify-center gap-2">
             <Button type="button" onClick={() => void retry()}>
               Retry
             </Button>

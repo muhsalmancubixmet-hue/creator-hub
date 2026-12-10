@@ -177,8 +177,8 @@ export function PageTop({
   const pageKey = resolvePageKey(pathname);
   return (
     <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-      <div>
-        <div className="flex items-center gap-2">
+      <div className="min-w-0">
+        <div className="flex flex-wrap items-center gap-2">
           <p className="text-xs font-bold uppercase tracking-wider text-coral">
             {label || "CREATOR WORKSPACE"}
           </p>

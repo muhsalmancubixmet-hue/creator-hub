@@ -532,7 +532,7 @@ export function SocialFeedManager() {
           </Button>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Button size="sm" variant="outline" asChild>
             <a href={`${PUBLIC_MARKETPLACE_URL}/feed`} target="_blank" rel="noreferrer">
               <ExternalLink className="size-3.5" /> Public Feed
@@ -897,7 +897,7 @@ export function SocialFeedManager() {
 
             {/* Multiple External Platform Links Builder */}
             <div className="space-y-2 rounded-xl border border-border p-3">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <label className="text-xs font-semibold">
                   Original Platform / Destination Links (Optional, Multiple Allowed)
                 </label>
@@ -905,7 +905,7 @@ export function SocialFeedManager() {
                   Shown beside post in public viewer
                 </span>
               </div>
-              <div className="grid gap-2 sm:grid-cols-[150px_1fr_1fr_auto]">
+              <div className="grid gap-2 md:grid-cols-[150px_1fr_1fr_auto]">
                 <select
                   value={draftPlatform}
                   onChange={(e) => setDraftPlatform(e.target.value)}
@@ -964,7 +964,7 @@ export function SocialFeedManager() {
 
             {/* Co-Author Collab Invite Picker */}
             <div className="space-y-2 rounded-xl border border-border p-3">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <label className="text-xs font-semibold">
                   Invite Co-Author Collaborator (Business / Creator)
                 </label>

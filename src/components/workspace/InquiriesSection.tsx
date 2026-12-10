@@ -196,7 +196,7 @@ export default function InquiriesSection() {
       <Tabs
         value={tab}
         onValueChange={setTab}
-        className="mb-5 overflow-x-auto"
+        className="mb-5 max-w-full overflow-x-auto"
       >
         <TabsList>
           {tabsList.map((x) => (
@@ -206,7 +206,7 @@ export default function InquiriesSection() {
           ))}
         </TabsList>
       </Tabs>
-      <div className="creator-card grid h-auto min-h-[420px] overflow-hidden lg:h-[680px] lg:max-h-[calc(100vh-14rem)] lg:min-h-[520px] lg:grid-cols-[360px_1fr]">
+      <div className="creator-card grid h-[calc(100dvh-16rem)] min-h-[440px] overflow-hidden lg:h-[680px] lg:max-h-[calc(100vh-14rem)] lg:min-h-[520px] lg:grid-cols-[300px_minmax(0,1fr)] xl:grid-cols-[360px_minmax(0,1fr)]">
         {/* Left Conversations List (hidden on mobile when thread is open) */}
         <div
           className={cn(
@@ -614,8 +614,8 @@ function Conversation({
 
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden">
-      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center border-b p-4 shrink-0 bg-card/40 gap-2">
-        <div className="flex items-center gap-2 min-w-0">
+      <div className="flex flex-wrap items-center justify-between border-b p-4 shrink-0 bg-card/40 gap-2">
+        <div className="flex items-center gap-2 min-w-0 flex-1">
           {onBackMobile && (
             <Button
               type="button"
@@ -646,7 +646,7 @@ function Conversation({
             </p>
           </div>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {isConnected && (
             <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium text-emerald-600 dark:text-emerald-400">
               <span className="size-1.5 rounded-full bg-emerald-500 animate-pulse" />
@@ -658,7 +658,7 @@ function Conversation({
             variant="ghost"
             size="sm"
             onClick={() => setTrustOpen(true)}
-            className="h-7 text-[11px] gap-1 font-bold text-amber-600 dark:text-amber-400 hover:bg-amber-500/10 cursor-pointer hidden sm:inline-flex"
+            className="h-7 text-[11px] gap-1 font-bold text-amber-600 dark:text-amber-400 hover:bg-amber-500/10 cursor-pointer hidden xl:inline-flex"
             title="Rate this brand or read verified reviews"
           >
             <Star className="size-3 fill-amber-500 text-amber-500" />
@@ -706,7 +706,7 @@ function Conversation({
               <div
                 key={m.id}
                 className={cn(
-                  "max-w-[78%] rounded-2xl p-4 text-sm shadow-xs",
+                  "max-w-[78%] break-words rounded-2xl p-4 text-sm shadow-xs",
                   isMe
                     ? "ml-auto rounded-br-xs bg-primary text-primary-foreground"
                     : "mr-auto rounded-bl-xs border border-border bg-card text-card-foreground",
@@ -731,14 +731,14 @@ function Conversation({
           })
         ) : (
           <>
-            <div className="mr-auto max-w-[78%] rounded-2xl rounded-bl-xs border border-border bg-card p-4 text-card-foreground shadow-xs">
+            <div className="mr-auto max-w-[78%] break-words rounded-2xl rounded-bl-xs border border-border bg-card p-4 text-card-foreground shadow-xs">
               <div className="mb-1 flex items-center justify-between gap-3 text-[10px] opacity-75">
                 <span className="font-bold">{inquiry.business}</span>
                 <span>{inquiry.date}</span>
               </div>
               <p className="leading-relaxed whitespace-pre-wrap">{inquiry.message}</p>
             </div>
-            <div className="ml-auto max-w-[78%] rounded-2xl rounded-br-xs bg-primary/20 border border-primary/30 p-4 text-foreground text-xs shadow-xs">
+            <div className="ml-auto max-w-[78%] break-words rounded-2xl rounded-br-xs bg-primary/20 border border-primary/30 p-4 text-foreground text-xs shadow-xs">
               <p className="leading-relaxed text-muted-foreground italic">
                 You can reply above to introduce yourself, discuss rates, or click Accept to begin
                 milestone production.
@@ -866,7 +866,7 @@ function Conversation({
           )}
         />
         <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {isAccepted ? (
               <div className="inline-flex items-center gap-1.5 rounded-md bg-teal-soft px-3 py-1.5 text-xs font-bold text-teal">
                 <Check className="size-4" /> Collaboration Accepted

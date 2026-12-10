@@ -179,16 +179,16 @@ export default function AnalyticsSection() {
       <div className="creator-card mt-6 p-5 sm:p-6">
         <SectionHead eyebrow="LAST 7 DAYS" title="Attention over time" />
         {loadingAnalytics && !liveAnalytics ? (
-          <Skeleton className="h-[320px] w-full rounded-xl" />
+          <Skeleton className="h-[240px] w-full rounded-xl sm:h-[320px]" />
         ) : (
           <div
-            className="relative h-[320px]"
+            className="relative h-[240px] sm:h-[320px]"
             role="img"
             aria-label="Attention over time area chart showing portfolio views and inquiries for the last 7 days"
           >
             {!hasChartActivity && (
               <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center">
-                <span className="rounded-full border bg-card/95 px-4 py-1.5 text-xs font-semibold text-muted-foreground shadow-xs">
+                <span className="mx-4 rounded-xl border bg-card/95 px-4 py-1.5 text-center text-xs font-semibold text-muted-foreground shadow-xs sm:rounded-full">
                   No view or inquiry activity recorded in the last 7 days
                 </span>
               </div>
@@ -203,7 +203,7 @@ export default function AnalyticsSection() {
                 </defs>
                 <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--border)" />
                 <XAxis dataKey="day" tickLine={false} axisLine={false} fontSize={10} />
-                <YAxis tickLine={false} axisLine={false} fontSize={10} />
+                <YAxis width={34} tickLine={false} axisLine={false} fontSize={10} />
                 <Tooltip
                   contentStyle={{
                     borderRadius: 10,
@@ -234,7 +234,7 @@ export default function AnalyticsSection() {
           </div>
         )}
       </div>
-      <div className="mt-6 grid gap-6 lg:grid-cols-3">
+      <div className="mt-6 grid gap-6 md:grid-cols-2 xl:grid-cols-3">
         {loadingAnalytics && !liveAnalytics ? (
           Array.from({ length: 3 }).map((_, idx) => (
             <Skeleton key={idx} className="h-52 rounded-2xl" />

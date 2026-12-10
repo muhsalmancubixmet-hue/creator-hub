@@ -182,7 +182,7 @@ export function AiPitchDrawer({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-xl max-h-[90vh] overflow-y-auto">
+      <DialogContent className="w-[calc(100%-2rem)] max-w-xl max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <div className="flex items-center gap-2 text-coral">
             <Sparkles className="size-5" />
@@ -279,13 +279,13 @@ export function AiPitchDrawer({
         <div className="mt-4">
           <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as PitchTabKey)}>
             <TabsList className="grid w-full grid-cols-3">
-              <TabsTrigger value="dm" className="text-xs gap-1">
+              <TabsTrigger value="dm" className="gap-1 px-1.5 text-[11px] sm:px-3 sm:text-xs">
                 <MessageSquare className="size-3.5" /> Social DM
               </TabsTrigger>
-              <TabsTrigger value="email" className="text-xs gap-1">
+              <TabsTrigger value="email" className="gap-1 px-1.5 text-[11px] sm:px-3 sm:text-xs">
                 <Mail className="size-3.5" /> Email Proposal
               </TabsTrigger>
-              <TabsTrigger value="quote" className="text-xs gap-1">
+              <TabsTrigger value="quote" className="gap-1 px-1.5 text-[11px] sm:px-3 sm:text-xs">
                 <Send className="size-3.5" /> Rate Card
               </TabsTrigger>
             </TabsList>

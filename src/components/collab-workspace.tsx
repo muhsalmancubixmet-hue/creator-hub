@@ -270,12 +270,12 @@ export function CollabWorkspace({ id }: { id: string }) {
         Back
       </Link>
       <div className="creator-card flex flex-wrap items-end justify-between gap-4 p-5 sm:p-6">
-        <div>
+        <div className="min-w-0">
           <p className="text-xs font-bold text-coral">{collab.brand.toUpperCase()}</p>
           <h2 className="font-display text-3xl sm:text-4xl">{collab.campaign}</h2>
           <p className="mt-1 text-sm text-muted-foreground">{collab.deliverables}</p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <span
             className={cn(
               "inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-extrabold",
@@ -350,7 +350,7 @@ export function CollabWorkspace({ id }: { id: string }) {
                   href={liveUrl}
                   target="_blank"
                   rel="noreferrer"
-                  className="font-bold underline text-foreground"
+                  className="break-all font-bold underline text-foreground"
                 >
                   {liveUrl}
                 </a>

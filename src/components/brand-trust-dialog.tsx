@@ -55,7 +55,7 @@ export function BrandTrustDialog({ brandName, open, onOpenChange }: BrandTrustDi
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-lg overflow-y-auto max-h-[90vh]">
+      <DialogContent className="w-[calc(100%-2rem)] max-w-lg overflow-y-auto max-h-[90vh]">
         <DialogHeader>
           <div className="flex items-center gap-3">
             <span className="grid size-12 place-items-center rounded-xl bg-teal-soft font-display text-xl font-extrabold text-teal">
@@ -184,7 +184,7 @@ export function BrandTrustDialog({ brandName, open, onOpenChange }: BrandTrustDi
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 <div>
                   <label className="text-[10px] font-bold text-muted-foreground block mb-1">
                     Deliverable / Format:

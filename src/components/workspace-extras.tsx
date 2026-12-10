@@ -41,7 +41,7 @@ import {
 type Open = { open: boolean; onOpenChange: (v: boolean) => void };
 function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <label className="grid gap-2 text-xs font-bold">
+    <label className="grid min-w-0 gap-2 text-xs font-bold">
       <span>{label}</span>
       {children}
     </label>
@@ -511,7 +511,7 @@ export function EditServiceDialog({
                 <Switch checked={contact} onCheckedChange={setContact} />
               </div>
               {!contact && (
-                <div className="grid grid-cols-[1fr_120px] gap-3">
+                <div className="grid grid-cols-[minmax(0,1fr)_100px] gap-3 sm:grid-cols-[1fr_120px]">
                   <Field label="Starting price">
                     <Input
                       type="number"
@@ -763,7 +763,7 @@ export function DomainDialog({
             placeholder="yourdomain.com"
           />
         </Field>
-        <div className="overflow-x-auto rounded-md border">
+        <div className="min-w-0 overflow-x-auto rounded-md border">
           <table className="w-full text-left text-xs">
             <thead className="bg-muted">
               <tr>
