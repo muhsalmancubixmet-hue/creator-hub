@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
-import { ArrowLeft, Check, Clock, MessageSquare, Send } from "lucide-react";
+import { AlertCircle, ArrowLeft, Check, Clock, MessageSquare, RefreshCw, Send, ShieldAlert } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -14,12 +14,14 @@ import {
 } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
 import { milestoneSteps, type CollabMessage } from "@/lib/creator-data";
-import { DropZone } from "@/components/workspace-extras";
+import { DropZone, ListSkeleton } from "@/components/workspace-extras";
+import { WorkspacePageSkeleton } from "@/components/workspace-shared";
 import { resolveMediaUrl, useCurrentCreator } from "@/lib/creator-profile-context";
 import { creatorApi } from "@/lib/creator-api";
+import { detectContactLeakage, reportFlaggedContactAttempt } from "@/lib/contact-guard";
 
 export function CollabWorkspace({ id }: { id: string }) {
-  const { inquiries, loading: inquiriesLoading, refreshInquiries } = useCurrentCreator();
+  const { inquiries, inquiriesLoading, inquiriesError, refreshInquiries } = useCurrentCreator();
   const matchedInquiry = inquiries.find((i) => i.id === id) || null;
 
   const collab = useMemo(() => {
@@ -49,8 +51,12 @@ export function CollabWorkspace({ id }: { id: string }) {
   const [caption, setCaption] = useState("");
   const [chat, setChat] = useState(false);
   const [msgs, setMsgs] = useState<CollabMessage[]>([]);
+  const [chatLoading, setChatLoading] = useState(false);
+  const [chatError, setChatError] = useState<string | null>(null);
+  const [sendingChat, setSendingChat] = useState(false);
   const [draft, setDraft] = useState("");
   const chatContainerRef = useRef<HTMLDivElement>(null);
+  const chatGuard = useMemo(() => detectContactLeakage(draft), [draft]);
 
   useEffect(() => {
     if (collab) {
@@ -58,43 +64,68 @@ export function CollabWorkspace({ id }: { id: string }) {
     }
   }, [collab]);
 
-  useEffect(() => {
+  const loadMessages = useCallback(async () => {
     if (!matchedInquiry) return;
-    let cancelled = false;
-    creatorApi
-      .getInquiryMessages(matchedInquiry.id)
-      .then((data: any) => {
-        if (cancelled) return;
-        const list = Array.isArray(data) ? data : (data?.results ?? []);
-        const mapped: CollabMessage[] = list.map((m: any) => ({
-          id: m.id,
-          from:
-            (m.is_me ?? m.is_from_creator ?? (!m.is_from_business && !m.is_from_brand))
-              ? "creator"
-              : "brand",
-          text: m.body,
-          time: m.created_at
-            ? new Date(m.created_at).toLocaleTimeString([], {
-                hour: "2-digit",
-                minute: "2-digit",
-              })
-            : "Recently",
-        }));
-        setMsgs(mapped);
-        // Derive milestone step from persisted messages
-        const hasLive = mapped.some((m) => m.text.startsWith("Live post published:"));
-        const hasDraft = mapped.some((m) => m.text.startsWith("Draft uploaded:"));
-        if (hasLive) {
-          setStep(5);
-        } else if (hasDraft) {
-          setStep((prev) => Math.max(prev, 3));
+    setChatLoading(true);
+    setChatError(null);
+    try {
+      const data: any = await creatorApi.getInquiryMessages(matchedInquiry.id);
+      const list = Array.isArray(data) ? data : (data?.results ?? []);
+      const mapped: CollabMessage[] = list.map((m: any) => ({
+        id: m.id,
+        from:
+          (m.is_me ?? m.is_from_creator ?? (!m.is_from_business && !m.is_from_brand))
+            ? "creator"
+            : "brand",
+        text: m.body || "",
+        time: m.created_at
+          ? new Date(m.created_at).toLocaleTimeString([], {
+              hour: "2-digit",
+              minute: "2-digit",
+            })
+          : "Recently",
+      }));
+      setMsgs(mapped);
+
+      const liveMsg = [...mapped].reverse().find((m) => m.text.startsWith("Live post published:"));
+      const draftMsg = [...mapped].reverse().find((m) => m.text.startsWith("Draft uploaded:"));
+
+      if (liveMsg) {
+        const parsedLiveUrl = liveMsg.text.replace(/^Live post published:\s*/i, "").trim();
+        if (parsedLiveUrl) {
+          setLiveUrl((prev) => prev || parsedLiveUrl);
         }
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, [matchedInquiry?.id, chat]);
+        setStep(5);
+      } else if (draftMsg) {
+        setStep((prev) => Math.max(prev, 3));
+      }
+
+      if (draftMsg) {
+        const lines = draftMsg.text.split("\n");
+        const nameLine = lines.find((l) => l.startsWith("Draft uploaded:"));
+        const previewLine = lines.find((l) => l.startsWith("Preview:"));
+        const notesLine = lines.find((l) => l.startsWith("Notes:"));
+        const parsedName = nameLine ? nameLine.replace(/^Draft uploaded:\s*/i, "").trim() : "Draft";
+        const parsedPreview = previewLine ? previewLine.replace(/^Preview:\s*/i, "").trim() : "";
+        const parsedNotes = notesLine ? notesLine.replace(/^Notes:\s*/i, "").trim() : "";
+        if (parsedPreview) {
+          const isVid = /\.(mp4|webm|mov|m4v)(\?|$)/i.test(parsedPreview);
+          setFile((prev) => prev || { name: parsedName, url: parsedPreview, video: isVid });
+        }
+        if (parsedNotes) {
+          setCaption((prev) => prev || parsedNotes);
+        }
+      }
+    } catch (err: any) {
+      setChatError(err?.response?.data?.detail || "Unable to load messages for this collaboration.");
+    } finally {
+      setChatLoading(false);
+    }
+  }, [matchedInquiry?.id]);
+
+  useEffect(() => {
+    void loadMessages();
+  }, [loadMessages, chat]);
 
   useEffect(() => {
     if (chat && chatContainerRef.current) {
@@ -200,9 +231,17 @@ export function CollabWorkspace({ id }: { id: string }) {
   };
 
   if (inquiriesLoading && !collab) {
+    return <WorkspacePageSkeleton />;
+  }
+
+  if (inquiriesError && !collab) {
     return (
-      <div className="creator-card p-10 text-center">
-        <span className="mx-auto block size-8 animate-spin rounded-full border-2 border-coral border-t-transparent" />
+      <div className="creator-card border-destructive/40 bg-destructive/5 p-6 text-center space-y-3">
+        <AlertCircle className="mx-auto size-8 text-destructive" />
+        <p className="text-sm font-semibold text-destructive">{inquiriesError}</p>
+        <Button variant="outline" size="sm" onClick={() => void refreshInquiries()}>
+          <RefreshCw className="size-3.5" /> Retry
+        </Button>
       </div>
     );
   }
@@ -259,7 +298,11 @@ export function CollabWorkspace({ id }: { id: string }) {
 
       <ol className="creator-card grid gap-3 p-5 sm:grid-cols-5" aria-label="Milestones">
         {milestoneSteps.map((s, i) => (
-          <li key={s} className="flex items-center gap-3 sm:flex-col sm:text-center">
+          <li
+            key={s}
+            aria-current={i === step ? "step" : undefined}
+            className="flex items-center gap-3 sm:flex-col sm:text-center"
+          >
             <span
               className={cn(
                 "grid size-9 shrink-0 place-items-center rounded-full text-xs font-extrabold",
@@ -392,6 +435,13 @@ export function CollabWorkspace({ id }: { id: string }) {
                     onChange={(e) => setLiveUrl(e.target.value)}
                     placeholder="https://instagram.com/reel/… or https://youtube.com/shorts/…"
                   />
+                  {liveUrl.trim().length > 0 &&
+                    !liveUrl.trim().startsWith("https://") &&
+                    !liveUrl.trim().startsWith("http://") && (
+                      <span className="text-[11px] font-medium text-destructive">
+                        Enter a valid URL starting with https:// or http://
+                      </span>
+                    )}
                 </label>
 
                 <div className="flex flex-wrap items-center gap-2 pt-1">
@@ -417,50 +467,86 @@ export function CollabWorkspace({ id }: { id: string }) {
             <SheetDescription>Conversation and revision history</SheetDescription>
           </SheetHeader>
           <div ref={chatContainerRef} className="flex-1 min-h-0 space-y-3 overflow-y-auto p-4">
-            {msgs.map((m) => (
-              <div
-                key={m.id}
-                className={cn(
-                  "max-w-[82%] rounded-2xl p-3.5 text-sm shadow-xs",
-                  m.from === "creator"
-                    ? "ml-auto rounded-br-xs bg-primary text-primary-foreground"
-                    : "mr-auto rounded-bl-xs border border-border bg-card text-card-foreground",
-                )}
-              >
-                <p className="leading-relaxed whitespace-pre-wrap">{m.text}</p>
+            {chatLoading && msgs.length === 0 ? (
+              <ListSkeleton rows={4} />
+            ) : chatError && msgs.length === 0 ? (
+              <div className="rounded-xl border border-destructive/40 bg-destructive/5 p-4 text-center space-y-2">
+                <p className="text-xs font-semibold text-destructive">{chatError}</p>
+                <Button variant="outline" size="sm" onClick={() => void loadMessages()}>
+                  <RefreshCw className="size-3.5" /> Retry
+                </Button>
+              </div>
+            ) : msgs.length === 0 ? (
+              <div className="rounded-xl border border-dashed p-6 text-center text-xs text-muted-foreground">
+                No messages yet. Start the conversation with {collab.brand}.
+              </div>
+            ) : (
+              msgs.map((m) => (
                 <div
+                  key={m.id}
                   className={cn(
-                    "mt-1.5 flex items-center gap-2 text-[10px]",
-                    m.from === "creator" ? "text-primary-foreground/75" : "text-muted-foreground",
+                    "max-w-[82%] rounded-2xl p-3.5 text-sm shadow-xs",
+                    m.from === "creator"
+                      ? "ml-auto rounded-br-xs bg-primary text-primary-foreground"
+                      : "mr-auto rounded-bl-xs border border-border bg-card text-card-foreground",
                   )}
                 >
-                  <span className="font-semibold">
-                    {m.from === "creator" ? "You" : collab.brand}
-                  </span>
-                  <span>·</span>
-                  <span>{m.time}</span>
-                  {m.revision && (
-                    <span
-                      className={cn(
-                        "rounded-full px-2 py-0.5 font-extrabold",
-                        m.revision === "Approved"
-                          ? "bg-teal-soft text-teal"
-                          : "bg-coral-soft text-coral",
-                      )}
-                    >
-                      {m.revision}
+                  <p className="leading-relaxed whitespace-pre-wrap">{m.text}</p>
+                  <div
+                    className={cn(
+                      "mt-1.5 flex items-center gap-2 text-[10px]",
+                      m.from === "creator" ? "text-primary-foreground/75" : "text-muted-foreground",
+                    )}
+                  >
+                    <span className="font-semibold">
+                      {m.from === "creator" ? "You" : collab.brand}
                     </span>
-                  )}
+                    <span>·</span>
+                    <span>{m.time}</span>
+                    {m.revision && (
+                      <span
+                        className={cn(
+                          "rounded-full px-2 py-0.5 font-extrabold",
+                          m.revision === "Approved"
+                            ? "bg-teal-soft text-teal"
+                            : "bg-coral-soft text-coral",
+                        )}
+                      >
+                        {m.revision}
+                      </span>
+                    )}
+                  </div>
                 </div>
-              </div>
-            ))}
+              ))
+            )}
           </div>
+          {chatGuard.isBlocked && (
+            <div className="mx-4 mb-2 flex items-start gap-2 rounded-xl border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+              <ShieldAlert className="mt-0.5 size-4 shrink-0" />
+              <div>
+                <p className="font-extrabold">Contact Sharing Blocked</p>
+                <p className="text-[11px] opacity-90">{chatGuard.reason}</p>
+              </div>
+            </div>
+          )}
           <form
             className="flex gap-2 border-t p-4"
             onSubmit={async (e) => {
               e.preventDefault();
-              if (!draft.trim()) return;
+              if (!draft.trim() || sendingChat) return;
+              if (chatGuard.isBlocked) {
+                toast.error(chatGuard.reason);
+                void reportFlaggedContactAttempt({
+                  portal: "CREATOR_HUB",
+                  threadId: matchedInquiry.id,
+                  counterpartyName: collab.brand,
+                  rawText: draft,
+                  violations: chatGuard.violations,
+                });
+                return;
+              }
               const text = draft.trim();
+              setSendingChat(true);
               setDraft("");
               try {
                 await creatorApi.sendInquiryReply(matchedInquiry.id, { body: text });
@@ -471,6 +557,8 @@ export function CollabWorkspace({ id }: { id: string }) {
               } catch (err: any) {
                 setDraft(text);
                 toast.error(err?.response?.data?.detail || "Failed to send message.");
+              } finally {
+                setSendingChat(false);
               }
             }}
           >
@@ -478,8 +566,15 @@ export function CollabWorkspace({ id }: { id: string }) {
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
               placeholder="Message the brand…"
+              aria-label="Message the brand"
+              className={cn(chatGuard.isBlocked && "border-destructive focus-visible:ring-destructive")}
             />
-            <Button type="submit" size="icon" aria-label="Send">
+            <Button
+              type="submit"
+              size="icon"
+              aria-label="Send message"
+              disabled={!draft.trim() || sendingChat || chatGuard.isBlocked}
+            >
               <Send />
             </Button>
           </form>

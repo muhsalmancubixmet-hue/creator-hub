@@ -2,6 +2,9 @@ import { createFileRoute } from "@tanstack/react-router";
 import { CreatorWorkspace } from "@/components/creator-workspace";
 
 export const Route = createFileRoute("/inquiries")({
+  validateSearch: (search: Record<string, unknown>): { inquiry?: string | undefined } => ({
+    inquiry: typeof search["inquiry"] === "string" ? search["inquiry"] : undefined,
+  }),
   head: () => ({
     meta: [
       { title: "Collaboration Inquiries — Influencers.com" },

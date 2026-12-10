@@ -1,5 +1,5 @@
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
-import { Suspense, lazy, useEffect, useMemo, useState, type ReactNode } from "react";
+import { Suspense, lazy, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   creatorApi,
   type CreatorWebsiteData,
@@ -10,11 +10,13 @@ import { authService } from "@/lib/auth-service";
 import { getMarketplaceUrl, getPublicDomain } from "@/lib/env";
 import {
   ComposeDialog,
+  DomainDialog,
   EditPortfolioDialog,
   EditProfileDrawer,
   EditServiceDialog,
   EmptyState,
   GridSkeleton,
+  ListSkeleton,
   useImagePicker,
 } from "@/components/workspace-extras";
 import {
@@ -32,6 +34,7 @@ import {
   Download,
   ExternalLink,
   Eye,
+  EyeOff,
   FileText,
   Globe2,
   Grid3X3,
@@ -43,6 +46,7 @@ import {
   KeyRound,
   Link2,
   Linkedin,
+  Loader2,
   Mail,
   MapPin,
   Menu,
@@ -52,6 +56,7 @@ import {
   Pencil,
   Play,
   Plus,
+  Printer,
   RefreshCw,
   Search,
   Send,
@@ -70,6 +75,8 @@ import {
   X,
   Zap,
 } from "lucide-react";
+import { useCreatorSubscription } from "@/lib/creator-subscription";
+import { Skeleton } from "@/components/ui/skeleton";
 import { BrandTrustDialog } from "@/components/brand-trust-dialog";
 import { SocialFeedManager } from "@/components/workspace/SocialFeedManager";
 import { AiPitchDrawer } from "@/components/ai-pitch-drawer";
@@ -216,6 +223,17 @@ function CreatorWorkspaceLayout({
   const [mobileOpen, setMobileOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [noticeOpen, setNoticeOpen] = useState(false);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setSearchOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
   return (
     <div className="min-h-screen bg-background text-foreground">
       <CreatorSidebar />
@@ -293,7 +311,8 @@ function Brand() {
   );
 }
 function CreatorSidebar() {
-  const { profile, opportunities, inquiries } = useCurrentCreator();
+  const { profile, loading, opportunities, inquiries } = useCurrentCreator();
+  const { isPro } = useCreatorSubscription();
   const path = useRouterState({ select: (s) => s.location.pathname });
   const oppBadge = opportunities.length > 0 ? String(opportunities.length) : undefined;
   const unreadInquiries = inquiries.filter(
@@ -311,10 +330,21 @@ function CreatorSidebar() {
           const Icon = n.icon;
           const badge =
             n.key === "opportunities" ? oppBadge : n.key === "inquiries" ? inqBadge : undefined;
+          const dynamicHint =
+            n.key === "profile"
+              ? !loading && profile.completion < 80
+                ? "Action needed"
+                : undefined
+              : n.key === "subscription"
+                ? isPro
+                  ? "Pro"
+                  : n.hint
+                : n.hint;
           return (
             <Link
               key={n.to}
               to={n.to}
+              aria-current={active ? "page" : undefined}
               className={cn(
                 "flex h-10 items-center gap-3 rounded-md px-3 text-[13px] font-semibold transition-colors",
                 active
@@ -324,12 +354,23 @@ function CreatorSidebar() {
             >
               <Icon className={cn("size-[18px]", active && "text-sidebar-primary")} />
               <span>{n.label}</span>
-              {n.hint && (
+              {dynamicHint && (
                 <span
-                  title="Complete your Bio, Categories and Locations"
-                  className="ml-auto animate-pulse rounded-full bg-coral/20 px-2 py-0.5 text-[9px] font-extrabold text-coral"
+                  title={
+                    n.key === "profile"
+                      ? "Complete your Bio, Categories and Locations"
+                      : isPro
+                        ? "Pro Creator plan active"
+                        : "Unlock unlimited Google Gemini AI"
+                  }
+                  className={cn(
+                    "ml-auto rounded-full px-2 py-0.5 text-[9px] font-extrabold",
+                    n.key === "subscription" && isPro
+                      ? "bg-teal/20 text-teal"
+                      : "animate-pulse bg-coral/20 text-coral",
+                  )}
                 >
-                  {n.hint}
+                  {dynamicHint}
                 </span>
               )}
               {badge && (
@@ -342,7 +383,10 @@ function CreatorSidebar() {
         })}
       </nav>
       <div className="border-t border-sidebar-border p-4">
-        <div className="flex items-center gap-3 rounded-md bg-sidebar-accent/60 p-2.5">
+        <Link
+          to="/profile"
+          className="flex items-center gap-3 rounded-md bg-sidebar-accent/60 p-2.5 transition-colors hover:bg-sidebar-accent"
+        >
           <CreatorAvatar
             src={profile.photo}
             name={profile.name}
@@ -357,7 +401,7 @@ function CreatorSidebar() {
             </p>
           </div>
           <ChevronRight className="ml-auto size-4 text-sidebar-foreground/50" />
-        </div>
+        </Link>
       </div>
     </aside>
   );
@@ -425,7 +469,7 @@ function CreatorHeader({
             size="icon"
             className="relative"
             onClick={onNotices}
-            aria-label="Notifications"
+            aria-label={unreadCount > 0 ? `Notifications (${unreadCount} unread)` : "Notifications"}
           >
             <Bell />
             {unreadCount > 0 && (
@@ -515,6 +559,7 @@ function MobileNavigation({ onMore }: { onMore: () => void }) {
           <Link
             key={n.to}
             to={n.to}
+            aria-current={active ? "page" : undefined}
             className={cn(
               "flex min-w-0 flex-col items-center gap-1 py-1 text-[10px] font-semibold",
               active ? "text-coral" : "text-muted-foreground",
@@ -526,7 +571,9 @@ function MobileNavigation({ onMore }: { onMore: () => void }) {
         );
       })}
       <button
+        type="button"
         onClick={onMore}
+        aria-label="Open more navigation options"
         className="flex flex-col items-center gap-1 py-1 text-[10px] font-semibold text-muted-foreground"
       >
         <MoreHorizontal className="size-5" />
@@ -536,9 +583,10 @@ function MobileNavigation({ onMore }: { onMore: () => void }) {
   );
 }
 function NavSheet({ open, onOpenChange }: { open: boolean; onOpenChange: (v: boolean) => void }) {
+  const path = useRouterState({ select: (s) => s.location.pathname });
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent side="left" className="w-[88vw] max-w-sm p-0">
+      <SheetContent side="left" className="w-[88vw] max-w-sm p-0 overflow-y-auto">
         <SheetHeader className="border-b p-5 text-left">
           <SheetTitle>
             <Brand />
@@ -548,12 +596,17 @@ function NavSheet({ open, onOpenChange }: { open: boolean; onOpenChange: (v: boo
         <nav className="grid grid-cols-2 gap-2 p-4">
           {nav.map((n) => {
             const Icon = n.icon;
+            const active = n.to === "/" ? path === "/" : path.startsWith(n.to);
             return (
               <Link
                 key={n.to}
                 to={n.to}
+                aria-current={active ? "page" : undefined}
                 onClick={() => onOpenChange(false)}
-                className="flex min-h-20 flex-col justify-between rounded-md border bg-card p-3 text-xs font-bold"
+                className={cn(
+                  "flex min-h-20 flex-col justify-between rounded-md border bg-card p-3 text-xs font-bold",
+                  active && "border-coral/40 bg-coral-soft/40",
+                )}
               >
                 <Icon className="size-5 text-coral" />
                 <span>{n.label}</span>
@@ -572,14 +625,58 @@ function SearchDialog({
   open: boolean;
   onOpenChange: (v: boolean) => void;
 }) {
+  const { opportunities, services, inquiries } = useCurrentCreator();
   const [q, setQ] = useState("");
-  const results = nav.filter((n) => n.label.toLowerCase().includes(q.toLowerCase()));
+  const query = q.trim().toLowerCase();
+
+  const navResults = nav.filter((n) => n.label.toLowerCase().includes(query));
+  const oppResults = query
+    ? opportunities
+        .filter(
+          (o) =>
+            o.name.toLowerCase().includes(query) ||
+            o.business.toLowerCase().includes(query) ||
+            o.category.toLowerCase().includes(query),
+        )
+        .slice(0, 4)
+    : [];
+  const svcResults = query
+    ? services
+        .filter(
+          (s) =>
+            s.name.toLowerCase().includes(query) || s.description.toLowerCase().includes(query),
+        )
+        .slice(0, 4)
+    : [];
+  const inqResults = query
+    ? inquiries
+        .filter(
+          (i) =>
+            i.business.toLowerCase().includes(query) || i.campaign.toLowerCase().includes(query),
+        )
+        .slice(0, 4)
+    : [];
+
+  const totalResults =
+    navResults.length + oppResults.length + svcResults.length + inqResults.length;
+
+  const closeAndReset = () => {
+    setQ("");
+    onOpenChange(false);
+  };
+
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) setQ("");
+        onOpenChange(next);
+      }}
+    >
       <DialogContent className="top-[15%] translate-y-0 p-0 sm:max-w-xl">
         <DialogHeader className="sr-only">
           <DialogTitle>Search workspace</DialogTitle>
-          <DialogDescription>Find pages and creator tools.</DialogDescription>
+          <DialogDescription>Find pages, opportunities, services and inquiries.</DialogDescription>
         </DialogHeader>
         <div className="flex items-center gap-3 border-b px-4">
           <Search className="size-5 text-muted-foreground" />
@@ -587,26 +684,117 @@ function SearchDialog({
             autoFocus
             value={q}
             onChange={(e) => setQ(e.target.value)}
-            placeholder="Search pages, campaigns, services…"
+            placeholder="Search pages, campaigns, services, inquiries…"
             className="h-14 border-0 shadow-none focus-visible:ring-0"
           />
         </div>
-        <div className="max-h-80 p-2">
-          {results.map((n) => {
-            const Icon = n.icon;
-            return (
-              <Link
-                key={n.to}
-                to={n.to}
-                onClick={() => onOpenChange(false)}
-                className="flex items-center gap-3 rounded-md p-3 text-sm font-semibold hover:bg-muted"
-              >
-                <Icon className="size-4 text-coral" />
-                {n.label}
-                <ArrowRight className="ml-auto size-4 text-muted-foreground" />
-              </Link>
-            );
-          })}
+        <div className="max-h-80 overflow-y-auto p-2 space-y-2">
+          {totalResults === 0 ? (
+            <div className="px-3 py-8 text-center text-xs text-muted-foreground">
+              No matching results for &ldquo;{q.trim()}&rdquo;.
+            </div>
+          ) : (
+            <>
+              {navResults.length > 0 && (
+                <div>
+                  {query && (
+                    <p className="px-3 py-1 text-[10px] font-extrabold uppercase tracking-wider text-muted-foreground">
+                      Pages
+                    </p>
+                  )}
+                  {navResults.map((n) => {
+                    const Icon = n.icon;
+                    return (
+                      <Link
+                        key={n.to}
+                        to={n.to}
+                        onClick={closeAndReset}
+                        className="flex items-center gap-3 rounded-md p-3 text-sm font-semibold hover:bg-muted"
+                      >
+                        <Icon className="size-4 text-coral" />
+                        {n.label}
+                        <ArrowRight className="ml-auto size-4 text-muted-foreground" />
+                      </Link>
+                    );
+                  })}
+                </div>
+              )}
+              {oppResults.length > 0 && (
+                <div>
+                  <p className="px-3 py-1 text-[10px] font-extrabold uppercase tracking-wider text-muted-foreground">
+                    Opportunities
+                  </p>
+                  {oppResults.map((o) => (
+                    <Link
+                      key={o.id}
+                      to="/campaigns/$campaignId/apply"
+                      params={{ campaignId: o.id }}
+                      onClick={closeAndReset}
+                      className="flex items-center gap-3 rounded-md p-3 text-sm font-semibold hover:bg-muted"
+                    >
+                      <Sparkles className="size-4 text-coral shrink-0" />
+                      <div className="min-w-0">
+                        <p className="truncate">{o.name}</p>
+                        <p className="truncate text-[11px] font-normal text-muted-foreground">
+                          {o.business} · {o.category}
+                        </p>
+                      </div>
+                      <ArrowRight className="ml-auto size-4 shrink-0 text-muted-foreground" />
+                    </Link>
+                  ))}
+                </div>
+              )}
+              {svcResults.length > 0 && (
+                <div>
+                  <p className="px-3 py-1 text-[10px] font-extrabold uppercase tracking-wider text-muted-foreground">
+                    Services
+                  </p>
+                  {svcResults.map((s) => (
+                    <Link
+                      key={s.id}
+                      to="/services"
+                      onClick={closeAndReset}
+                      className="flex items-center gap-3 rounded-md p-3 text-sm font-semibold hover:bg-muted"
+                    >
+                      <BriefcaseBusiness className="size-4 text-teal shrink-0" />
+                      <div className="min-w-0">
+                        <p className="truncate">{s.name}</p>
+                        <p className="truncate text-[11px] font-normal text-muted-foreground">
+                          {s.deliverables}
+                        </p>
+                      </div>
+                      <ArrowRight className="ml-auto size-4 shrink-0 text-muted-foreground" />
+                    </Link>
+                  ))}
+                </div>
+              )}
+              {inqResults.length > 0 && (
+                <div>
+                  <p className="px-3 py-1 text-[10px] font-extrabold uppercase tracking-wider text-muted-foreground">
+                    Inquiries
+                  </p>
+                  {inqResults.map((i) => (
+                    <Link
+                      key={i.id}
+                      to="/inquiries"
+                      search={{ inquiry: i.id }}
+                      onClick={closeAndReset}
+                      className="flex items-center gap-3 rounded-md p-3 text-sm font-semibold hover:bg-muted"
+                    >
+                      <Mail className="size-4 text-coral shrink-0" />
+                      <div className="min-w-0">
+                        <p className="truncate">{i.business}</p>
+                        <p className="truncate text-[11px] font-normal text-muted-foreground">
+                          {i.campaign}
+                        </p>
+                      </div>
+                      <ArrowRight className="ml-auto size-4 shrink-0 text-muted-foreground" />
+                    </Link>
+                  ))}
+                </div>
+              )}
+            </>
+          )}
         </div>
       </DialogContent>
     </Dialog>
@@ -619,7 +807,14 @@ function NotificationsSheet({
   open: boolean;
   onOpenChange: (v: boolean) => void;
 }) {
-  const { notifications, refreshNotifications, markNotificationRead } = useCurrentCreator();
+  const {
+    notifications,
+    notificationsLoading,
+    notificationsError,
+    refreshNotifications,
+    markNotificationRead,
+    markAllNotificationsRead,
+  } = useCurrentCreator();
 
   useEffect(() => {
     if (open) {
@@ -627,21 +822,51 @@ function NotificationsSheet({
     }
   }, [open, refreshNotifications]);
 
+  const hasUnread = notifications.some((n) => n.unread);
+
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent className="w-full overflow-y-auto sm:max-w-md">
         <SheetHeader className="text-left">
-          <SheetTitle>Notifications</SheetTitle>
+          <div className="flex items-center justify-between gap-2 pr-6">
+            <SheetTitle>Notifications</SheetTitle>
+            {hasUnread && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="h-7 px-2 text-xs font-bold text-coral hover:text-coral"
+                onClick={() => void markAllNotificationsRead()}
+              >
+                Mark all as read
+              </Button>
+            )}
+          </div>
           <SheetDescription>What’s happening across your creator business.</SheetDescription>
         </SheetHeader>
         <div className="mt-6 space-y-2">
-          {notifications.length === 0 ? (
+          {notificationsLoading && notifications.length === 0 ? (
+            <ListSkeleton rows={4} />
+          ) : notificationsError && notifications.length === 0 ? (
+            <div className="rounded-md border border-destructive/40 bg-destructive/5 p-4 text-center space-y-2">
+              <p className="text-xs font-semibold text-destructive">{notificationsError}</p>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => void refreshNotifications()}
+              >
+                <RefreshCw className="size-3.5" /> Retry
+              </Button>
+            </div>
+          ) : notifications.length === 0 ? (
             <div className="rounded-md border border-dashed p-8 text-center text-xs text-muted-foreground">
               No notifications yet. You are all caught up.
             </div>
           ) : (
             notifications.map((n) => (
               <button
+                type="button"
                 key={n.id}
                 onClick={() => void markNotificationRead(n.id)}
                 className={cn(
@@ -679,6 +904,7 @@ function ProfileCompletion() {
   const hasBioAndCategory = Boolean(profile.bio?.trim()) && (profile.categories?.length || 0) > 0;
   const hasPortfolio = portfolio.length > 0;
   const hasService = services.length > 0;
+  const isComplete = profile.completion >= 100;
 
   const checklist = [
     { label: "Photo & Bio", done: hasProfilePhoto && hasBioAndCategory, to: "/profile" as const },
@@ -692,17 +918,19 @@ function ProfileCompletion() {
       <div className="absolute inset-y-0 right-0 w-1/3 subtle-grid opacity-20" />
       <div className="relative grid gap-5 lg:grid-cols-[1.2fr_auto] lg:items-center">
         <div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Badge tone="coral">
               <Sparkles className="size-3" />
               CREATOR LAUNCHPAD
             </Badge>
             <span className="text-xs text-primary-foreground/70 font-semibold">
-              Profile {profile.completion}% complete
+              {isComplete ? "Profile 100% ready" : `Profile ${profile.completion}% complete`}
             </span>
           </div>
           <h2 className="mt-3 max-w-xl font-display text-2xl leading-tight sm:text-3xl">
-            Your next brand deal starts with a high-converting studio profile.
+            {isComplete
+              ? "Your studio profile is 100% ready for brand partnerships."
+              : "Your next brand deal starts with a high-converting studio profile."}
           </h2>
           <div className="mt-4 flex flex-wrap gap-2">
             {checklist.map((step) => (
@@ -729,15 +957,17 @@ function ProfileCompletion() {
         <div className="min-w-52 rounded-xl bg-primary-foreground/10 p-4 backdrop-blur-xs border border-primary-foreground/15">
           <div className="flex items-center justify-between text-xs mb-2">
             <span className="font-semibold text-primary-foreground/80">Readiness Score</span>
-            <strong className="font-extrabold text-coral">{profile.completion}%</strong>
+            <strong className={cn("font-extrabold", isComplete ? "text-teal" : "text-coral")}>
+              {profile.completion}%
+            </strong>
           </div>
           <Progress value={profile.completion} className="mb-3 h-2 bg-primary-foreground/15" />
           <Button
             asChild
             className="w-full bg-coral text-primary-foreground hover:bg-coral/90 font-bold"
           >
-            <Link to="/profile">
-              Complete profile <ArrowRight />
+            <Link to={isComplete ? "/media-kit" : "/profile"}>
+              {isComplete ? "View Media Kit" : "Complete profile"} <ArrowRight />
             </Link>
           </Button>
         </div>
@@ -748,16 +978,35 @@ function ProfileCompletion() {
 
 function Dashboard() {
   const navigate = useNavigate();
-  const { profile, website, socialAccounts, opportunities, inquiries } = useCurrentCreator();
+  const {
+    profile,
+    loading,
+    website,
+    socialAccounts,
+    opportunities,
+    opportunitiesLoading,
+    inquiries,
+    inquiriesLoading,
+  } = useCurrentCreator();
   const [pitchStudioOpen, setPitchStudioOpen] = useState(false);
+
+  if (loading && !profile.id) {
+    return <WorkspacePageSkeleton />;
+  }
+
   const firstName = (profile.name || "Creator").split(" ")[0];
   const requestsCount = inquiries.length;
 
   const cleanHandle = (profile.handle || "creator").replace(/^@/, "");
   const marketplaceBase = getMarketplaceUrl();
-  const publicProfileUrl = marketplaceBase
-    ? `${marketplaceBase}/creator/${cleanHandle}`
-    : `/creator/${cleanHandle}`;
+  const rawPublicUrl =
+    profile.profileUrl ||
+    (marketplaceBase ? `${marketplaceBase}/creator/${cleanHandle}` : `/creator/${cleanHandle}`);
+  const publicProfileUrl = rawPublicUrl.startsWith("http")
+    ? rawPublicUrl
+    : typeof window !== "undefined"
+      ? `${window.location.origin}${rawPublicUrl.startsWith("/") ? "" : "/"}${rawPublicUrl}`
+      : rawPublicUrl;
 
   const websiteVisitors = website?.visitors_count ?? 0;
   const totalSocialFollowers = socialAccounts.reduce(
@@ -795,6 +1044,17 @@ function Dashboard() {
     },
   ];
 
+  const handleShareMediaKit = () => {
+    if (navigator?.clipboard?.writeText) {
+      void navigator.clipboard
+        .writeText(publicProfileUrl)
+        .then(() => toast.success("Media kit share link copied!"))
+        .catch(() => toast.info(`Share link: ${publicProfileUrl}`));
+    } else {
+      toast.info(`Share link: ${publicProfileUrl}`);
+    }
+  };
+
   return (
     <div className="space-y-6">
       {/* Hero Greeting + Quick Actions Dock */}
@@ -818,10 +1078,7 @@ function Dashboard() {
             size="sm"
             variant="outline"
             className="gap-1.5 font-bold text-xs"
-            onClick={() => {
-              void navigator.clipboard?.writeText(publicProfileUrl);
-              toast.success("Public profile link copied!");
-            }}
+            onClick={handleShareMediaKit}
           >
             <Share2 className="size-3.5 text-teal" /> Share Media Kit
           </Button>
@@ -859,7 +1116,12 @@ function Dashboard() {
               </Button>
             }
           />
-          {opportunities.length > 0 ? (
+          {opportunitiesLoading && opportunities.length === 0 ? (
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Skeleton className="h-56 rounded-2xl" />
+              <Skeleton className="h-56 rounded-2xl" />
+            </div>
+          ) : opportunities.length > 0 ? (
             <div className="grid gap-3 sm:grid-cols-2">
               {opportunities.slice(0, 2).map((o) => (
                 <CampaignCard
@@ -900,12 +1162,17 @@ function Dashboard() {
               </Button>
             }
           />
-          {inquiries.length > 0 ? (
+          {inquiriesLoading && inquiries.length === 0 ? (
+            <div className="creator-card">
+              <ListSkeleton rows={3} />
+            </div>
+          ) : inquiries.length > 0 ? (
             <div className="creator-card divide-y">
               {inquiries.slice(0, 3).map((i) => (
                 <Link
                   key={i.id}
                   to="/inquiries"
+                  search={{ inquiry: i.id }}
                   className="flex gap-3 p-4 hover:bg-muted/40 transition-colors"
                 >
                   <span className="grid size-9 shrink-0 place-items-center rounded-md bg-teal-soft text-xs font-black text-teal">
@@ -915,7 +1182,7 @@ function Dashboard() {
                     <p className="truncate text-xs font-bold">{i.business}</p>
                     <p className="truncate text-xs text-muted-foreground">{i.campaign}</p>
                   </div>
-                  <span className="ml-auto text-[10px] text-muted-foreground">
+                  <span className="ml-auto shrink-0 text-[10px] text-muted-foreground">
                     {i.date.split(",")[0]}
                   </span>
                 </Link>
@@ -1062,7 +1329,9 @@ function ProfilePreview({ locationOverride }: { locationOverride?: string } = {}
           <div>
             <h3 className="flex items-center gap-1 text-lg font-extrabold">
               {profile.name}
-              {profile.verified && <BadgeCheck className="size-4 text-teal" />}
+              {profile.verified && (
+                <BadgeCheck className="size-4 text-teal" aria-label="Verified creator" />
+              )}
             </h3>
             <p className="text-xs text-muted-foreground">{profile.category}</p>
           </div>
@@ -1115,15 +1384,23 @@ function Labeled({ label, children }: { label: string; children: ReactNode }) {
 }
 
 function ProfilePage() {
-  const { profile, refreshProfile } = useCurrentCreator();
+  const { profile, loading, refreshProfile, updateProfileState } = useCurrentCreator();
   const [edit, setEdit] = useState(false);
   const avatar = useImagePicker(profile.photo || "", "AVATAR", (url) => {
-    void creatorApi.updateProfile({ photo_url: url }).then(() => refreshProfile());
+    updateProfileState({ photo: url });
+    void creatorApi.updateProfile({ photo_url: url }).catch(() => {
+      toast.error("Avatar uploaded, but could not link to profile. Click Save Changes to retry.");
+    });
   });
   const cover = useImagePicker(profile.cover || "", "COVER", (url) => {
-    void creatorApi.updateProfile({ cover_url: url }).then(() => refreshProfile());
+    updateProfileState({ cover: url });
+    void creatorApi.updateProfile({ cover_url: url }).catch(() => {
+      toast.error("Cover uploaded, but could not link to profile. Click Save Changes to retry.");
+    });
   });
   const [saving, setSaving] = useState(false);
+  const [isDirty, setIsDirty] = useState(false);
+  const lastSyncedProfileIdRef = useRef<string>("");
 
   const [displayName, setDisplayName] = useState(profile.displayName || profile.name);
   const [fullName, setFullName] = useState(profile.name);
@@ -1154,6 +1431,9 @@ function ProfilePage() {
   );
 
   useEffect(() => {
+    if (!profile.id) return;
+    if (isDirty && lastSyncedProfileIdRef.current === profile.id) return;
+    lastSyncedProfileIdRef.current = profile.id;
     setDisplayName(profile.displayName || profile.name);
     setFullName(profile.name);
     setBio(profile.bio);
@@ -1176,16 +1456,38 @@ function ProfilePage() {
         profile.languageCodes.map((c) => languages.find((l) => l.code === c)?.name ?? c).join(", "),
       );
     }
-  }, [profile]);
+    setIsDirty(false);
+  }, [profile, isDirty]);
+
+  if (loading && !profile.id) {
+    return <WorkspacePageSkeleton />;
+  }
+
+  const markDirty = <T,>(setter: (val: T) => void) => (val: T) => {
+    setIsDirty(true);
+    setter(val);
+  };
 
   const handleSaveProfileDirect = async () => {
+    if (!fullName.trim()) {
+      toast.error("Full name is required.");
+      return;
+    }
+    if (!displayName.trim()) {
+      toast.error("Display name is required.");
+      return;
+    }
+    if (bio.length > 500) {
+      toast.error("Bio must be 500 characters or fewer.");
+      return;
+    }
     setSaving(true);
     try {
       await creatorApi.updateProfile({
-        name: fullName,
-        display_name: displayName,
-        bio,
-        about,
+        name: fullName.trim(),
+        display_name: displayName.trim(),
+        bio: bio.trim(),
+        about: about.trim(),
         location_text: locationText,
         ...(currentLocationText.trim() ? { current_location: currentLocationText.trim() } : {}),
         remote_available: remoteAvailable,
@@ -1208,6 +1510,7 @@ function ProfilePage() {
           },
         },
       });
+      setIsDirty(false);
       toast.success("Profile saved to database!");
       await refreshProfile();
     } catch (err: any) {
@@ -1221,14 +1524,17 @@ function ProfilePage() {
 
   return (
     <div>
-      <PageTop label="MAKE A STRONG FIRST IMPRESSION">
-        <div className="flex gap-2">
+      <PageTop
+        label="MAKE A STRONG FIRST IMPRESSION"
+        badge={isDirty ? <Badge tone="coral">Unsaved changes</Badge> : undefined}
+      >
+        <div className="flex flex-wrap gap-2">
           <Button variant="outline" onClick={() => setEdit(true)}>
             <Pencil />
             Edit Profile
           </Button>
-          <Button disabled={saving} onClick={handleSaveProfileDirect}>
-            <Check />
+          <Button disabled={saving || avatar.uploading || cover.uploading} onClick={handleSaveProfileDirect}>
+            {saving ? <Loader2 className="animate-spin" /> : <Check />}
             {saving ? "Saving..." : "Save Changes"}
           </Button>
         </div>
@@ -1237,7 +1543,10 @@ function ProfilePage() {
         open={edit}
         onOpenChange={setEdit}
         initialProfile={profile}
-        onSaved={() => void refreshProfile()}
+        onSaved={() => {
+          setIsDirty(false);
+          void refreshProfile();
+        }}
       />
       {avatar.input}
       {cover.input}
@@ -1248,7 +1557,7 @@ function ProfilePage() {
             desc="The essentials shown across your public profile."
           >
             <div className="flex flex-col gap-5 sm:flex-row">
-              <div className="relative shrink-0">
+              <div className="relative shrink-0 self-start">
                 <CreatorAvatar
                   src={avatar.src || profile.photo}
                   name={profile.name}
@@ -1256,51 +1565,72 @@ function ProfilePage() {
                   fallbackClassName="text-2xl font-black"
                 />
                 <Button
+                  type="button"
                   size="icon"
+                  disabled={avatar.uploading}
                   className="absolute -bottom-2 -right-2"
-                  aria-label="Change profile photo"
+                  aria-label={avatar.uploading ? "Uploading profile photo" : "Change profile photo"}
                   onClick={avatar.pick}
                 >
-                  <Camera />
+                  {avatar.uploading ? <Loader2 className="size-4 animate-spin" /> : <Camera />}
                 </Button>
               </div>
               <div className="grid flex-1 gap-4 sm:grid-cols-2">
-                <Labeled label="Full name">
-                  <Input value={fullName} onChange={(e) => setFullName(e.target.value)} />
+                <Labeled label="Full name *">
+                  <Input
+                    value={fullName}
+                    onChange={(e) => markDirty(setFullName)(e.target.value)}
+                    placeholder="Your full name"
+                  />
                 </Labeled>
-                <Labeled label="Display name">
-                  <Input value={displayName} onChange={(e) => setDisplayName(e.target.value)} />
+                <Labeled label="Display name *">
+                  <Input
+                    value={displayName}
+                    onChange={(e) => markDirty(setDisplayName)(e.target.value)}
+                    placeholder="Public display name"
+                  />
                 </Labeled>
                 <Labeled label="Languages">
                   <Input
                     value={languagesText}
-                    onChange={(e) => setLanguagesText(e.target.value)}
+                    onChange={(e) => markDirty(setLanguagesText)(e.target.value)}
                     placeholder="e.g. English, Malayalam, Hindi"
                   />
                 </Labeled>
                 <Labeled label="Primary currency">
-                  <CurrencySelect value={currency} onValueChange={setCurrency} />
+                  <CurrencySelect value={currency} onValueChange={markDirty(setCurrency)} />
                 </Labeled>
               </div>
             </div>
             <Labeled label="Bio">
-              <Textarea value={bio} onChange={(e) => setBio(e.target.value)} rows={3} />
+              <Textarea
+                value={bio}
+                onChange={(e) => markDirty(setBio)(e.target.value)}
+                rows={3}
+                maxLength={500}
+              />
+              <span className="text-right text-[10px] font-normal text-muted-foreground">
+                {bio.length}/500
+              </span>
             </Labeled>
             <Labeled label="Categories">
-              <CategoryPicker categories={categoriesList} onChange={setCategoriesList} />
+              <CategoryPicker
+                categories={categoriesList}
+                onChange={markDirty(setCategoriesList)}
+              />
             </Labeled>
           </FormSection>
           <LocationSection
             locationStr={locationText}
-            onLocationChange={setLocationText}
+            onLocationChange={markDirty(setLocationText)}
             currentLocationStr={currentLocationText}
-            onCurrentLocationChange={setCurrentLocationText}
+            onCurrentLocationChange={markDirty(setCurrentLocationText)}
             remoteAvailable={remoteAvailable}
-            onRemoteChange={setRemoteAvailable}
+            onRemoteChange={markDirty(setRemoteAvailable)}
             travelAvailable={travelAvailable}
-            onTravelChange={setTravelAvailable}
+            onTravelChange={markDirty(setTravelAvailable)}
             serviceAreasList={serviceAreas}
-            onServiceAreasChange={setServiceAreas}
+            onServiceAreasChange={markDirty(setServiceAreas)}
           />
           <FormSection title="Media" desc="Photo and cover shown across your profile and website.">
             <div>
@@ -1308,12 +1638,14 @@ function ProfilePage() {
               <div className="relative h-40 overflow-hidden rounded-md">
                 <CreatorCover src={cover.src || profile.cover} />
                 <Button
+                  type="button"
                   variant="secondary"
+                  disabled={cover.uploading}
                   className="absolute bottom-3 right-3"
                   onClick={cover.pick}
                 >
-                  <Upload />
-                  Change cover
+                  {cover.uploading ? <Loader2 className="animate-spin" /> : <Upload />}
+                  {cover.uploading ? "Uploading..." : "Change cover"}
                 </Button>
               </div>
             </div>
@@ -1325,7 +1657,7 @@ function ProfilePage() {
             <Labeled label="About">
               <Textarea
                 value={about}
-                onChange={(e) => setAbout(e.target.value)}
+                onChange={(e) => markDirty(setAbout)(e.target.value)}
                 rows={5}
                 placeholder="Tell brands about your focus, creative vision, and audience..."
               />
@@ -1334,14 +1666,14 @@ function ProfilePage() {
               <Labeled label="Creator type">
                 <Input
                   value={creatorType}
-                  onChange={(e) => setCreatorType(e.target.value)}
+                  onChange={(e) => markDirty(setCreatorType)(e.target.value)}
                   placeholder="e.g. Travel & Lifestyle Creator"
                 />
               </Labeled>
               <Labeled label="Experience">
                 <Input
                   value={experience}
-                  onChange={(e) => setExperience(e.target.value)}
+                  onChange={(e) => markDirty(setExperience)(e.target.value)}
                   placeholder="e.g. 3 years"
                 />
               </Labeled>
@@ -1349,14 +1681,14 @@ function ProfilePage() {
             <Labeled label="Previous collaborations">
               <Input
                 value={previousCollabs}
-                onChange={(e) => setPreviousCollabs(e.target.value)}
+                onChange={(e) => markDirty(setPreviousCollabs)(e.target.value)}
                 placeholder="Notable brand sponsors and clients"
               />
             </Labeled>
             <Labeled label="Achievements">
               <Textarea
                 value={achievements}
-                onChange={(e) => setAchievements(e.target.value)}
+                onChange={(e) => markDirty(setAchievements)(e.target.value)}
                 placeholder="Key recognitions, milestones, or awards"
                 rows={2}
               />
@@ -1368,6 +1700,18 @@ function ProfilePage() {
           <ProfilePreview locationOverride={locationText} />
         </div>
       </div>
+      {isDirty && (
+        <div className="fixed inset-x-0 bottom-16 z-30 border-t bg-background/95 p-3 backdrop-blur-md lg:hidden">
+          <Button
+            className="w-full"
+            disabled={saving || avatar.uploading || cover.uploading}
+            onClick={handleSaveProfileDirect}
+          >
+            {saving ? <Loader2 className="animate-spin" /> : <Check />}
+            {saving ? "Saving..." : "Save Profile Changes"}
+          </Button>
+        </div>
+      )}
     </div>
   );
 }
@@ -1383,21 +1727,25 @@ function SocialPage() {
   const [request, setRequest] = useState(false);
   const [add, setAdd] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [channels, setChannels] = useState<SocialAccountItem[]>([]);
   const [platforms, setPlatforms] = useState<SocialPlatformItem[]>([]);
 
   const fetchChannels = async () => {
     try {
       setLoading(true);
+      setLoadError(null);
       const [accs, plats] = await Promise.all([
-        creatorApi.getSocialAccounts().catch(() => []),
+        creatorApi.getSocialAccounts(),
         creatorApi.getSocialPlatforms().catch(() => []),
       ]);
       setChannels(Array.isArray(accs) ? accs : []);
       setPlatforms(Array.isArray(plats) ? plats : []);
       void refreshSocialAccounts();
-    } catch {
-      setChannels([]);
+    } catch (err: any) {
+      setLoadError(
+        err?.response?.data?.detail || "Could not load your connected social accounts.",
+      );
     } finally {
       setLoading(false);
     }
@@ -1424,7 +1772,7 @@ function SocialPage() {
   return (
     <div>
       <PageTop label="YOUR REACH, IN ONE PLACE">
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Button variant="outline" onClick={() => setRequest(true)}>
             Request a Social Platform
           </Button>
@@ -1438,6 +1786,7 @@ function SocialPage() {
         <QuickMetric
           label="Total following"
           value={formatFollowers(totalFollowersNum)}
+          muted={channels.length === 0}
           detail={
             channels.length > 0
               ? `Across ${channels.length} channel${channels.length > 1 ? "s" : ""}`
@@ -1447,16 +1796,28 @@ function SocialPage() {
         <QuickMetric
           label="Avg. engagement"
           value={avgEngagementStr}
+          muted={channels.length === 0}
           detail={channels.length > 0 ? "Real-time average" : "Awaiting first channel"}
         />
         <QuickMetric
           label="Audience quality"
           value={channels.length > 0 ? "Verified Reach" : "New Account"}
+          muted={channels.length === 0}
           detail={channels.length > 0 ? "Authentic audience" : "Connect your first channel"}
         />
       </div>
       {loading ? (
         <GridSkeleton count={2} />
+      ) : loadError ? (
+        <div className="creator-card border-destructive/40 bg-destructive/5 p-5 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2 text-xs font-semibold text-destructive">
+            <AlertCircle className="size-4 shrink-0" />
+            <span>{loadError}</span>
+          </div>
+          <Button variant="outline" size="sm" onClick={() => void fetchChannels()} className="gap-1.5 text-xs">
+            <RefreshCw className="size-3.5" /> Retry
+          </Button>
+        </div>
       ) : channels.length > 0 ? (
         <div className="grid gap-4 md:grid-cols-2">
           {channels.map((a) => (
@@ -1477,12 +1838,24 @@ function SocialPage() {
   );
 }
 
-function QuickMetric({ label, value, detail }: { label: string; value: string; detail: string }) {
+function QuickMetric({
+  label,
+  value,
+  detail,
+  muted = false,
+}: {
+  label: string;
+  value: string;
+  detail: string;
+  muted?: boolean;
+}) {
   return (
     <div className="creator-card p-5">
       <p className="text-xs font-bold text-muted-foreground">{label}</p>
       <p className="mt-2 text-2xl font-extrabold">{value}</p>
-      <p className="mt-1 text-[11px] text-teal">{detail}</p>
+      <p className={cn("mt-1 text-[11px]", muted ? "text-muted-foreground" : "text-teal")}>
+        {detail}
+      </p>
     </div>
   );
 }
@@ -1542,7 +1915,9 @@ function SocialAccountCard({
         <div className="min-w-0">
           <div className="flex items-center gap-1">
             <h3 className="font-extrabold">{account.platform_name || account.platform}</h3>
-            {account.is_verified && <BadgeCheck className="size-4 text-teal" />}
+            {account.is_verified && (
+              <BadgeCheck className="size-4 text-teal" aria-label="Verified social account" />
+            )}
           </div>
           <p className="truncate text-xs text-muted-foreground">@{account.username}</p>
         </div>
@@ -1662,7 +2037,13 @@ function RequestPlatform({
             Tell us what connection would help your creator business.
           </DialogDescription>
         </DialogHeader>
-        <div className="grid gap-3">
+        <form
+          className="grid gap-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void handleSubmit();
+          }}
+        >
           <Labeled label="Platform name">
             <Input
               placeholder="e.g. ShareChat, Bluesky"
@@ -1672,6 +2053,7 @@ function RequestPlatform({
           </Labeled>
           <Labeled label="Platform homepage URL">
             <Input
+              type="url"
               placeholder="https://platform.com"
               value={platformUrl}
               onChange={(e) => setPlatformUrl(e.target.value)}
@@ -1679,6 +2061,7 @@ function RequestPlatform({
           </Labeled>
           <Labeled label="Your profile URL">
             <Input
+              type="url"
               placeholder="https://platform.com/yourname"
               value={profileUrl}
               onChange={(e) => setProfileUrl(e.target.value)}
@@ -1691,15 +2074,20 @@ function RequestPlatform({
               onChange={(e) => setNotes(e.target.value)}
             />
           </Labeled>
-        </div>
-        <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={submitting}>
-            Cancel
-          </Button>
-          <Button onClick={handleSubmit} disabled={submitting}>
-            {submitting ? "Submitting..." : "Submit request"}
-          </Button>
-        </DialogFooter>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => onOpenChange(false)}
+              disabled={submitting}
+            >
+              Cancel
+            </Button>
+            <Button type="submit" disabled={submitting}>
+              {submitting ? "Submitting..." : "Submit request"}
+            </Button>
+          </DialogFooter>
+        </form>
       </DialogContent>
     </Dialog>
   );
@@ -1719,6 +2107,7 @@ function AddSocial({
   const [platform, setPlatform] = useState("");
   const [username, setUsername] = useState("");
   const [profileUrl, setProfileUrl] = useState("");
+  const [urlManuallyEdited, setUrlManuallyEdited] = useState(false);
   const [followers, setFollowers] = useState("");
   const [engagement, setEngagement] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -1751,26 +2140,19 @@ function AddSocial({
     if (plat.includes("facebook")) return `https://facebook.com/${clean}`;
     if (plat.includes("pinterest")) return `https://pinterest.com/${clean}`;
     if (plat.includes("threads")) return `https://threads.net/@${clean}`;
-    return `https://${plat}.com/${clean}`;
+    return plat ? `https://${plat}.com/${clean}` : "";
   };
 
   const handleUsernameChange = (val: string) => {
     setUsername(val);
-    if (
-      !profileUrl ||
-      profileUrl.startsWith("https://instagram.com/") ||
-      profileUrl.startsWith("https://youtube.com/") ||
-      profileUrl.startsWith("https://tiktok.com/") ||
-      profileUrl.startsWith("https://x.com/")
-    ) {
-      const suggested = getSuggestedUrl(platform, val);
-      if (suggested) setProfileUrl(suggested);
+    if (!urlManuallyEdited && platform) {
+      setProfileUrl(getSuggestedUrl(platform, val));
     }
   };
 
   const handlePlatformChange = (val: string) => {
     setPlatform(val);
-    if (username.trim()) {
+    if (!urlManuallyEdited && username.trim()) {
       setProfileUrl(getSuggestedUrl(val, username));
     }
   };
@@ -1807,14 +2189,17 @@ function AddSocial({
         platform,
         username: username.trim(),
         profile_url: profileUrl.trim(),
-        followers_count: followers ? parseInt(followers.replace(/[^0-9]/g, "")) || 0 : 0,
-        engagement_rate: engagement ? parseFloat(engagement.replace(/[^0-9.]/g, "")) || 0 : 0,
+        followers_count: followers ? Math.max(0, parseInt(followers.replace(/[^0-9]/g, "")) || 0) : 0,
+        engagement_rate: engagement
+          ? Math.max(0, parseFloat(engagement.replace(/[^0-9.]/g, "")) || 0)
+          : 0,
       });
       toast.success("Social platform connected successfully!");
       onOpenChange(false);
       setPlatform("");
       setUsername("");
       setProfileUrl("");
+      setUrlManuallyEdited(false);
       setFollowers("");
       setEngagement("");
       onAdded?.();
@@ -1839,7 +2224,13 @@ function AddSocial({
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) setUrlManuallyEdited(false);
+        onOpenChange(next);
+      }}
+    >
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Add social platform</DialogTitle>
@@ -1847,7 +2238,13 @@ function AddSocial({
             Connect another channel to showcase your verified audience.
           </DialogDescription>
         </DialogHeader>
-        <div className="grid gap-3">
+        <form
+          className="grid gap-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void handleConnect();
+          }}
+        >
           <Labeled label="Platform">
             <Select value={platform} onValueChange={handlePlatformChange}>
               <SelectTrigger>
@@ -1871,15 +2268,20 @@ function AddSocial({
           </Labeled>
           <Labeled label="Profile URL">
             <Input
+              type="url"
               placeholder="https://instagram.com/ananya.travels"
               value={profileUrl}
-              onChange={(e) => setProfileUrl(e.target.value)}
+              onChange={(e) => {
+                setProfileUrl(e.target.value);
+                setUrlManuallyEdited(Boolean(e.target.value.trim()));
+              }}
             />
           </Labeled>
           <div className="grid grid-cols-2 gap-3">
             <Labeled label="Followers count">
               <Input
                 type="number"
+                min={0}
                 placeholder="e.g. 50000"
                 value={followers}
                 onChange={(e) => setFollowers(e.target.value)}
@@ -1888,6 +2290,7 @@ function AddSocial({
             <Labeled label="Engagement rate (%)">
               <Input
                 type="number"
+                min={0}
                 step="0.1"
                 placeholder="e.g. 4.5"
                 value={engagement}
@@ -1895,22 +2298,27 @@ function AddSocial({
               />
             </Labeled>
           </div>
-        </div>
-        <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={submitting}>
-            Cancel
-          </Button>
-          <Button onClick={handleConnect} disabled={submitting}>
-            {submitting ? "Connecting..." : "Connect platform"}
-          </Button>
-        </DialogFooter>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => onOpenChange(false)}
+              disabled={submitting}
+            >
+              Cancel
+            </Button>
+            <Button type="submit" disabled={submitting}>
+              {submitting ? "Connecting..." : "Connect platform"}
+            </Button>
+          </DialogFooter>
+        </form>
       </DialogContent>
     </Dialog>
   );
 }
 
 function PortfolioPage() {
-  const { portfolio, refreshPortfolio } = useCurrentCreator();
+  const { portfolio, portfolioLoading, portfolioError, refreshPortfolio } = useCurrentCreator();
   const [viewMode, setViewMode] = useState<"feed" | "legacy">("feed");
   const [reorder, setReorder] = useState(false);
   const [savingOrder, setSavingOrder] = useState(false);
@@ -2021,12 +2429,36 @@ function PortfolioPage() {
               </Button>
             ))}
           </div>
-          {items.length ? (
+          {portfolioLoading && portfolio.length === 0 ? (
+            <GridSkeleton count={6} />
+          ) : portfolioError && portfolio.length === 0 ? (
+            <div className="creator-card border-destructive/40 bg-destructive/5 p-5 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2 text-xs font-semibold text-destructive">
+                <AlertCircle className="size-4 shrink-0" />
+                <span>{portfolioError}</span>
+              </div>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => void refreshPortfolio()}
+                className="gap-1.5 text-xs"
+              >
+                <RefreshCw className="size-3.5" /> Retry
+              </Button>
+            </div>
+          ) : items.length ? (
             <PortfolioGrid
               items={items}
               onSelect={setSelected}
               reorder={reorder}
               onMove={moveItem}
+            />
+          ) : portfolio.length > 0 ? (
+            <EmptyState
+              title={`No ${filter} items yet`}
+              text="No items match this category filter. View all your work or add a new item."
+              cta="Show all work"
+              onCta={() => setFilter("All work")}
             />
           ) : (
             <EmptyState
@@ -2175,82 +2607,138 @@ function PortfolioPreview({
   onEdit: (i: WorkspacePortfolioItem) => void;
   onDeleted?: () => void;
 }) {
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const resolvedUrl = item ? resolveMediaUrl(item.image) || item.image : "";
   const isVid = item ? isVideoMedia(item) : false;
+
+  const handleConfirmDelete = async () => {
+    if (!item) return;
+    setDeleting(true);
+    try {
+      await creatorApi.deletePortfolioItem(item.id);
+      toast.success("Item removed from portfolio");
+      setConfirmDelete(false);
+      onDeleted?.();
+      onClose();
+    } catch (err: any) {
+      toast.error(err?.response?.data?.detail || "Failed to remove portfolio item.");
+    } finally {
+      setDeleting(false);
+    }
+  };
+
   return (
-    <Dialog open={!!item} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="overflow-hidden p-0 sm:max-w-3xl">
-        {item && (
-          <div className="grid md:grid-cols-[1.15fr_.85fr]">
-            {resolvedUrl ? (
-              isVid ? (
-                <video
-                  src={resolvedUrl}
-                  controls
-                  playsInline
-                  className="h-full max-h-[70vh] w-full bg-black object-contain"
-                />
+    <>
+      <Dialog
+        open={!!item}
+        onOpenChange={(o) => {
+          if (!o) {
+            setConfirmDelete(false);
+            onClose();
+          }
+        }}
+      >
+        <DialogContent className="overflow-hidden p-0 sm:max-w-3xl">
+          <DialogHeader className="sr-only">
+            <DialogTitle>{item?.title || "Portfolio item"}</DialogTitle>
+            <DialogDescription>
+              {item ? `${item.format} created for ${item.brand}` : "Portfolio item preview"}
+            </DialogDescription>
+          </DialogHeader>
+          {item && (
+            <div className="grid md:grid-cols-[1.15fr_.85fr]">
+              {resolvedUrl ? (
+                isVid ? (
+                  <video
+                    src={resolvedUrl}
+                    controls
+                    playsInline
+                    className="h-full max-h-[70vh] w-full bg-black object-contain"
+                  />
+                ) : (
+                  <img
+                    src={resolvedUrl}
+                    alt={item.title}
+                    className="h-full max-h-[70vh] w-full object-cover"
+                  />
+                )
               ) : (
-                <img
-                  src={resolvedUrl}
-                  alt={item.title}
-                  className="h-full max-h-[70vh] w-full object-cover"
-                />
-              )
-            ) : (
-              <div className="h-full min-h-[300px] w-full bg-muted flex items-center justify-center p-6 text-center text-muted-foreground">
-                <span className="font-bold">{item.title}</span>
-              </div>
-            )}
-            <div className="p-6">
-              <Badge tone="coral">{item.format}</Badge>
-              <h3 className="mt-4 font-display text-3xl">{item.title}</h3>
-              <p className="mt-2 text-sm text-muted-foreground">
-                {item.description || `Showcase piece created with ${item.brand}.`}
-              </p>
-              <div className="mt-6 space-y-3 border-y py-4 text-xs">
-                <p className="flex justify-between">
-                  <span className="text-muted-foreground">Client</span>
-                  <strong>{item.brand}</strong>
+                <div className="h-full min-h-[300px] w-full bg-muted flex items-center justify-center p-6 text-center text-muted-foreground">
+                  <span className="font-bold">{item.title}</span>
+                </div>
+              )}
+              <div className="p-6">
+                <Badge tone="coral">{item.format}</Badge>
+                <h3 className="mt-4 font-display text-3xl">{item.title}</h3>
+                <p className="mt-2 text-sm text-muted-foreground">
+                  {item.description || `Showcase piece created with ${item.brand}.`}
                 </p>
-                <p className="flex justify-between">
-                  <span className="text-muted-foreground">Published</span>
-                  <strong>{item.date}</strong>
-                </p>
-                <p className="flex justify-between">
-                  <span className="text-muted-foreground">Views</span>
-                  <strong>{item.views}</strong>
-                </p>
-              </div>
-              <div className="mt-6 flex gap-2">
-                <Button className="flex-1" onClick={() => item && onEdit(item)}>
-                  <Pencil />
-                  Edit
-                </Button>
-                <Button
-                  variant="outline"
-                  size="icon"
-                  onClick={async () => {
-                    try {
-                      await creatorApi.deletePortfolioItem(item.id);
-                      toast.success("Item removed from portfolio");
-                      onDeleted?.();
-                      onClose();
-                    } catch (err: any) {
-                      toast.error(
-                        err?.response?.data?.detail || "Failed to remove portfolio item.",
-                      );
-                    }
-                  }}
-                >
-                  <Trash2 />
-                </Button>
+                <div className="mt-6 space-y-3 border-y py-4 text-xs">
+                  <p className="flex justify-between">
+                    <span className="text-muted-foreground">Client</span>
+                    <strong>{item.brand}</strong>
+                  </p>
+                  <p className="flex justify-between">
+                    <span className="text-muted-foreground">Published</span>
+                    <strong>{item.date}</strong>
+                  </p>
+                  <p className="flex justify-between">
+                    <span className="text-muted-foreground">Views</span>
+                    <strong>{item.views}</strong>
+                  </p>
+                </div>
+                <div className="mt-6 flex gap-2">
+                  <Button className="flex-1" onClick={() => item && onEdit(item)}>
+                    <Pencil />
+                    Edit
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="icon"
+                    aria-label="Delete portfolio item"
+                    disabled={deleting}
+                    onClick={() => setConfirmDelete(true)}
+                  >
+                    <Trash2 />
+                  </Button>
+                </div>
               </div>
             </div>
-          </div>
-        )}
-      </DialogContent>
-    </Dialog>
+          )}
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={confirmDelete} onOpenChange={setConfirmDelete}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Delete portfolio item?</DialogTitle>
+            <DialogDescription>
+              Are you sure you want to remove &ldquo;{item?.title}&rdquo; from your portfolio?
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={deleting}
+              onClick={() => setConfirmDelete(false)}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={deleting}
+              onClick={() => void handleConfirmDelete()}
+            >
+              {deleting ? "Removing..." : "Delete item"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }
 function AddPortfolio({
@@ -2274,6 +2762,18 @@ function AddPortfolio({
   const [date, setDate] = useState("");
   const [desc, setDesc] = useState("");
   const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (!open) {
+      img.reset();
+      setTitle("");
+      setBrand("");
+      setFormatTag("Reel");
+      setDate("");
+      setDesc("");
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
 
   const handleAdd = async () => {
     if (!title.trim()) {
@@ -2301,6 +2801,7 @@ function AddPortfolio({
         ...(date ? { deliverable_date: date } : {}),
       });
       toast.success("Portfolio item added to profile!");
+      img.reset();
       setTitle("");
       setBrand("");
       setDate("");
@@ -2332,6 +2833,7 @@ function AddPortfolio({
             <button
               type="button"
               onClick={img.pick}
+              disabled={img.uploading}
               className="grid h-full w-full place-items-center text-center"
             >
               <span>
@@ -2345,12 +2847,14 @@ function AddPortfolio({
           )}
           {img.src && (
             <Button
+              type="button"
               size="sm"
               variant="secondary"
+              disabled={img.uploading}
               className="absolute bottom-2 right-2"
               onClick={img.pick}
             >
-              Replace
+              {img.uploading ? "Uploading..." : "Replace"}
             </Button>
           )}
           {img.input}
@@ -2396,6 +2900,14 @@ function AddPortfolio({
           />
         </Labeled>
         <DialogFooter>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={saving}
+            onClick={() => onOpenChange(false)}
+          >
+            Cancel
+          </Button>
           <Button disabled={saving || img.uploading} onClick={() => void handleAdd()}>
             {saving ? "Saving..." : img.uploading ? "Uploading..." : "Add to portfolio"}
           </Button>
@@ -2406,7 +2918,7 @@ function AddPortfolio({
 }
 
 function ServicesPage() {
-  const { profile, services, refreshServices } = useCurrentCreator();
+  const { profile, services, servicesLoading, servicesError, refreshServices } = useCurrentCreator();
   const [add, setAdd] = useState(false);
   const [sName, setSName] = useState("");
   const [sDesc, setSDesc] = useState("");
@@ -2459,7 +2971,24 @@ function ServicesPage() {
           Add Service
         </Button>
       </PageTop>
-      {services.length > 0 ? (
+      {servicesLoading && services.length === 0 ? (
+        <GridSkeleton count={3} />
+      ) : servicesError && services.length === 0 ? (
+        <div className="creator-card border-destructive/40 bg-destructive/5 p-5 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2 text-xs font-semibold text-destructive">
+            <AlertCircle className="size-4 shrink-0" />
+            <span>{servicesError}</span>
+          </div>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => void refreshServices()}
+            className="gap-1.5 text-xs"
+          >
+            <RefreshCw className="size-3.5" /> Retry
+          </Button>
+        </div>
+      ) : services.length > 0 ? (
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
           {services.map((s, i) => (
             <ServiceCard
@@ -2499,18 +3028,24 @@ function ServicesPage() {
             />
           </Labeled>
           <div className="grid gap-4 sm:grid-cols-2">
-            <Labeled label="Starting price">
+            {!contactPrice && (
+              <Labeled label={`Starting price (${profile.currency || "INR"})`}>
+                <Input
+                  type="number"
+                  min={1}
+                  value={sPrice}
+                  onChange={(e) => setSPrice(e.target.value)}
+                  placeholder={`e.g. ${formatMoney({ amount: 500, currency: profile.currency || "INR" })}`}
+                />
+              </Labeled>
+            )}
+            <Labeled label="Turnaround (days)">
               <Input
-                value={sPrice}
-                onChange={(e) => setSPrice(e.target.value)}
-                placeholder={`e.g. ${formatMoney({ amount: 500, currency: "USD" })}`}
-              />
-            </Labeled>
-            <Labeled label="Turnaround">
-              <Input
+                type="number"
+                min={1}
                 value={sTurnaround}
                 onChange={(e) => setSTurnaround(e.target.value)}
-                placeholder="7–10 days"
+                placeholder="7"
               />
             </Labeled>
           </div>
@@ -2526,6 +3061,14 @@ function ServicesPage() {
             Contact for Price
           </label>
           <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={saving}
+              onClick={() => setAdd(false)}
+            >
+              Cancel
+            </Button>
             <Button disabled={saving} onClick={handleAddService}>
               {saving ? "Saving..." : "Add service"}
             </Button>
@@ -2545,6 +3088,7 @@ function ServiceCard({
   onUpdated?: () => void;
 }) {
   const [active, setActive] = useState(service.active);
+  const [toggling, setToggling] = useState(false);
   const [edit, setEdit] = useState(false);
 
   useEffect(() => {
@@ -2553,6 +3097,7 @@ function ServiceCard({
 
   const handleToggle = async (checked: boolean) => {
     setActive(checked);
+    setToggling(true);
     try {
       await creatorApi.updateService(service.id, { is_active: checked });
       toast.success(`Service is now ${checked ? "active" : "hidden"}`);
@@ -2560,6 +3105,8 @@ function ServiceCard({
     } catch (err: any) {
       setActive(!checked);
       toast.error(err?.response?.data?.detail || "Failed to update service status.");
+    } finally {
+      setToggling(false);
     }
   };
 
@@ -2578,7 +3125,12 @@ function ServiceCard({
           <span className="text-[10px] font-bold text-muted-foreground">
             {active ? "ACTIVE" : "HIDDEN"}
           </span>
-          <Switch checked={active} onCheckedChange={handleToggle} />
+          <Switch
+            checked={active}
+            disabled={toggling}
+            aria-label={`Toggle ${service.name} visibility`}
+            onCheckedChange={(v) => void handleToggle(v)}
+          />
         </div>
       </div>
       <h3 className="mt-5 text-lg font-extrabold">{service.name}</h3>
@@ -2612,6 +3164,7 @@ function ServiceCard({
         service={edit ? service : null}
         onClose={() => setEdit(false)}
         onSaved={onUpdated}
+        onDeleted={onUpdated}
       />
     </div>
   );
@@ -2621,15 +3174,20 @@ function WebsitePage() {
   const { profile, portfolio, services, refreshProfile } = useCurrentCreator();
   const [website, setWebsite] = useState<CreatorWebsiteData | null>(null);
   const [loadingSite, setLoadingSite] = useState(true);
+  const [siteError, setSiteError] = useState<string | null>(null);
   const [title, setTitle] = useState("");
   const [tagline, setTagline] = useState("");
   const [subdomain, setSubdomain] = useState("");
   const [externalUrl, setExternalUrl] = useState("");
   const [saving, setSaving] = useState(false);
   const [togglingPublish, setTogglingPublish] = useState(false);
+  const [confirmUnpublishOpen, setConfirmUnpublishOpen] = useState(false);
+  const [confirmUnsavedPublishOpen, setConfirmUnsavedPublishOpen] = useState(false);
+  const [domainOpen, setDomainOpen] = useState(false);
 
   const loadWebsite = () => {
     setLoadingSite(true);
+    setSiteError(null);
     creatorApi
       .getWebsite()
       .then((data) => {
@@ -2639,14 +3197,17 @@ function WebsitePage() {
         setSubdomain(data.subdomain || "");
         setExternalUrl(data.external_url || "");
       })
-      .catch(() => {
+      .catch((err: any) => {
+        setSiteError(
+          err?.response?.data?.detail || "Could not load your website settings from the server.",
+        );
         const fallbackSlug = (profile.handle || "creator")
           .replace(/^@/, "")
           .toLowerCase()
           .replace(/[^a-z0-9-]/g, "");
-        setTitle(profile.name || "");
-        setTagline(profile.bio || "");
-        setSubdomain(fallbackSlug);
+        setTitle((prev) => prev || profile.name || "");
+        setTagline((prev) => prev || profile.bio || "");
+        setSubdomain((prev) => prev || fallbackSlug);
       })
       .finally(() => setLoadingSite(false));
   };
@@ -2667,8 +3228,15 @@ function WebsitePage() {
     website?.is_published && website?.status !== "DRAFT" && website?.status !== "SUSPENDED",
   );
 
-  const handleSaveContent = async (e?: React.FormEvent) => {
-    e?.preventDefault();
+  const isDirtySite = Boolean(
+    website &&
+      (title.trim() !== (website.title || profile.name || "").trim() ||
+        tagline.trim() !== (website.tagline || profile.bio || "").trim() ||
+        subdomain.trim().toLowerCase() !== (website.subdomain || "").trim().toLowerCase() ||
+        externalUrl.trim() !== (website.external_url || "").trim()),
+  );
+
+  const saveContent = async (): Promise<boolean> => {
     setSaving(true);
     try {
       const updated = await creatorApi.updateWebsite({
@@ -2684,6 +3252,7 @@ function WebsitePage() {
       setExternalUrl(updated.external_url || "");
       toast.success("Portfolio website settings saved");
       await refreshProfile();
+      return true;
     } catch (err: any) {
       const errData = err?.response?.data;
       const msg =
@@ -2692,12 +3261,22 @@ function WebsitePage() {
         errData?.detail ||
         "Failed to save portfolio settings.";
       toast.error(msg);
+      return false;
     } finally {
       setSaving(false);
     }
   };
 
-  const handleTogglePublish = async () => {
+  const handleSaveContent = async (e?: React.FormEvent) => {
+    e?.preventDefault();
+    await saveContent();
+  };
+
+  const executeTogglePublish = async (saveFirst = false) => {
+    if (saveFirst) {
+      const saved = await saveContent();
+      if (!saved) return;
+    }
     setTogglingPublish(true);
     try {
       const updated = isPublished
@@ -2714,8 +3293,26 @@ function WebsitePage() {
       toast.error(err?.response?.data?.detail || "Unable to update publish state.");
     } finally {
       setTogglingPublish(false);
+      setConfirmUnpublishOpen(false);
+      setConfirmUnsavedPublishOpen(false);
     }
   };
+
+  const handlePublishClick = () => {
+    if (isPublished) {
+      setConfirmUnpublishOpen(true);
+      return;
+    }
+    if (isDirtySite) {
+      setConfirmUnsavedPublishOpen(true);
+      return;
+    }
+    void executeTogglePublish(false);
+  };
+
+  if (loadingSite && !website && !siteError) {
+    return <WorkspacePageSkeleton />;
+  }
 
   return (
     <div>
@@ -2733,7 +3330,7 @@ function WebsitePage() {
           <Button
             variant={isPublished ? "outline" : "default"}
             disabled={loadingSite || togglingPublish || isSuspended}
-            onClick={() => void handleTogglePublish()}
+            onClick={handlePublishClick}
           >
             {isPublished ? (
               <>
@@ -2749,6 +3346,23 @@ function WebsitePage() {
           </Button>
         </div>
       </PageTop>
+
+      {siteError && (
+        <div className="mb-6 creator-card border-destructive/40 bg-destructive/5 p-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2 text-xs font-semibold text-destructive">
+            <AlertCircle className="size-4 shrink-0" />
+            <span>{siteError}</span>
+          </div>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={loadWebsite}
+            className="gap-1.5 text-xs"
+          >
+            <RefreshCw className="size-3.5" /> Retry
+          </Button>
+        </div>
+      )}
 
       {/* Live Status Banner */}
       <div
@@ -2822,6 +3436,9 @@ function WebsitePage() {
                   placeholder="Short tagline shown on your portfolio banner..."
                   maxLength={255}
                 />
+                <span className="text-right text-[10px] font-normal text-muted-foreground">
+                  {tagline.length}/255
+                </span>
               </Labeled>
               <Labeled label="Portfolio subdomain">
                 <div className="flex items-center rounded-md border bg-background px-3 focus-within:ring-1 focus-within:ring-ring">
@@ -2838,9 +3455,6 @@ function WebsitePage() {
                     .{publicDomain}
                   </span>
                 </div>
-                <p className="mt-1 text-[11px] text-muted-foreground">
-                  Local preview path: <span className="font-mono">/site/{cleanSub}</span>
-                </p>
               </Labeled>
               <Labeled label="Existing external website (optional)">
                 <Input
@@ -2887,18 +3501,27 @@ function WebsitePage() {
 
           <FormSection
             title="Custom website & custom domain"
-            desc="Dedicated custom website service"
+            desc="Connect your own domain or request a bespoke custom site"
           >
             <p className="text-xs leading-5 text-muted-foreground">
-              Want a bespoke custom design, special animations, or your own custom domain name?
-              Contact the Influencers.com team — custom builds are managed by our engineering team.
+              Link your own custom domain with DNS verification, or reach out to our team for
+              bespoke animations and custom layouts.
             </p>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="w-full"
+              onClick={() => setDomainOpen(true)}
+            >
+              <Globe2 className="size-3.5" /> Connect Custom Domain
+            </Button>
           </FormSection>
         </div>
 
         {/* Right: Real-Data Standardized Portfolio Preview */}
         <div className="space-y-2">
-          <div className="flex items-center justify-between px-1">
+          <div className="flex flex-wrap items-center justify-between gap-2 px-1">
             <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
               Standardized Portfolio Preview
             </span>
@@ -2915,6 +3538,71 @@ function WebsitePage() {
           </div>
         </div>
       </div>
+
+      <DomainDialog
+        open={domainOpen}
+        onOpenChange={setDomainOpen}
+        onConnected={() => loadWebsite()}
+      />
+
+      <Dialog open={confirmUnpublishOpen} onOpenChange={setConfirmUnpublishOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Unpublish your portfolio?</DialogTitle>
+            <DialogDescription>
+              Your public portfolio at {canonicalUrl} will revert to Draft and will no longer be
+              visible to brands until you publish again.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={togglingPublish}
+              onClick={() => setConfirmUnpublishOpen(false)}
+            >
+              Keep Live
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={togglingPublish}
+              onClick={() => void executeTogglePublish(false)}
+            >
+              {togglingPublish ? "Unpublishing..." : "Confirm Unpublish"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={confirmUnsavedPublishOpen} onOpenChange={setConfirmUnsavedPublishOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>You have unsaved portfolio edits</DialogTitle>
+            <DialogDescription>
+              Save your latest headline, tagline, or subdomain changes before publishing so brands
+              see your updated portfolio right away.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="flex-wrap gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={saving || togglingPublish}
+              onClick={() => void executeTogglePublish(false)}
+            >
+              Publish Without Saving
+            </Button>
+            <Button
+              type="button"
+              disabled={saving || togglingPublish}
+              onClick={() => void executeTogglePublish(true)}
+            >
+              {saving || togglingPublish ? "Publishing..." : "Save & Publish"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
@@ -2947,9 +3635,9 @@ function WebsitePreview({
         compact && "rotate-[-1deg]",
       )}
     >
-      <div className="flex items-center justify-between border-b px-4 py-3">
+      <div className="flex items-center justify-between gap-2 border-b px-4 py-3">
         <strong className="font-display truncate">{displayTitle}</strong>
-        <span className="text-[9px] font-bold tracking-wider text-muted-foreground">
+        <span className="hidden sm:inline text-[10px] font-bold tracking-wider text-muted-foreground">
           ABOUT · WORK · SERVICES · CONTACT
         </span>
       </div>
@@ -3044,9 +3732,54 @@ function WebsitePreview({
 }
 
 function MediaKitPage() {
-  const { profile, refreshProfile } = useCurrentCreator();
+  const { profile, loading, portfolio, socialAccounts, services, refreshProfile } =
+    useCurrentCreator();
   const [generating, setGenerating] = useState(false);
   const [downloadingPdf, setDownloadingPdf] = useState(false);
+
+  if (loading && !profile.id) {
+    return <WorkspacePageSkeleton />;
+  }
+
+  const cleanSlug = (profile.handle || "").replace(/^@/, "").trim();
+  const checklistItems = [
+    {
+      label: "Profile & bio",
+      ready: Boolean(profile.bio?.trim()) && Boolean(profile.photo),
+      to: "/profile" as const,
+    },
+    {
+      label: "Social statistics",
+      ready: socialAccounts.length > 0,
+      to: "/social-media" as const,
+    },
+    {
+      label: "Audience insights",
+      ready: socialAccounts.some((s) => (s.followers_count || 0) > 0),
+      to: "/social-media" as const,
+    },
+    {
+      label: "Portfolio highlights",
+      ready: portfolio.length > 0,
+      to: "/portfolio" as const,
+    },
+    {
+      label: "Services",
+      ready: services.length > 0,
+      to: "/services" as const,
+    },
+    {
+      label: "Collaborations",
+      ready: Boolean(profile.preferences?.professional?.previous_collaborations?.trim()),
+      to: "/profile" as const,
+    },
+    {
+      label: "Contact information",
+      ready: Boolean(profile.email?.trim()) && Boolean(profile.location?.trim()),
+      to: "/profile" as const,
+    },
+  ];
+  const readyCount = checklistItems.filter((item) => item.ready).length;
 
   const handleShare = () => {
     const url = profile.profileUrl
@@ -3057,23 +3790,24 @@ function MediaKitPage() {
         ? `${window.location.origin}/profile`
         : "";
     if (url && navigator?.clipboard?.writeText) {
-      void navigator.clipboard.writeText(url);
-      toast.success("Media kit share link copied to clipboard!");
+      void navigator.clipboard
+        .writeText(url)
+        .then(() => toast.success("Media kit share link copied to clipboard!"))
+        .catch(() => toast.info(`Public Link: ${url}`));
     } else if (url) {
       toast.info(`Public Link: ${url}`);
     }
   };
 
   const handleDownloadPdf = async () => {
-    const slug = (profile.handle || "").replace(/^@/, "").trim();
-    if (!slug) {
+    if (!cleanSlug) {
       toast.error("Please set a profile handle before generating your PDF media kit.");
       return;
     }
     setDownloadingPdf(true);
     try {
-      const res = await creatorApi.requestMediaKit(slug, {
-        requester_name: profile.name || profile.displayName || slug,
+      const res = await creatorApi.requestMediaKit(cleanSlug, {
+        requester_name: profile.name || profile.displayName || cleanSlug,
         requester_email: profile.email || "creator@influencers.com",
         company_name: "Creator Self-Export",
       });
@@ -3083,7 +3817,7 @@ function MediaKitPage() {
         link.href = resolvedUrl;
         link.target = "_blank";
         link.rel = "noopener noreferrer";
-        link.download = `${slug}-media-kit.pdf`;
+        link.download = `${cleanSlug}-media-kit.pdf`;
         document.body.appendChild(link);
         link.click();
         link.remove();
@@ -3148,27 +3882,54 @@ function MediaKitPage() {
             <Button
               variant="outline"
               className="w-full"
-              disabled={downloadingPdf}
+              disabled={downloadingPdf || !cleanSlug}
               onClick={() => void handleDownloadPdf()}
             >
               <Download />
               {downloadingPdf ? "Generating PDF..." : "Download PDF"}
             </Button>
-          </FormSection>
-          <FormSection title="Included sections" desc="7 of 7 ready">
-            {[
-              "Profile & bio",
-              "Social statistics",
-              "Audience insights",
-              "Portfolio highlights",
-              "Services",
-              "Collaborations",
-              "Contact information",
-            ].map((x) => (
-              <p key={x} className="flex items-center gap-2 text-xs">
-                <Check className="size-4 text-teal" />
-                {x}
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="w-full text-xs"
+              onClick={() => window.print()}
+            >
+              <Printer className="size-3.5" />
+              Print / Save via Browser
+            </Button>
+            {!cleanSlug && (
+              <p className="text-[11px] text-amber-600 dark:text-amber-400">
+                Set a creator handle in{" "}
+                <Link to="/profile" className="font-bold underline">
+                  My Profile
+                </Link>{" "}
+                to enable server PDF export.
               </p>
+            )}
+          </FormSection>
+          <FormSection title="Included sections" desc={`${readyCount} of 7 ready`}>
+            {checklistItems.map((x) => (
+              <div key={x.label} className="flex items-center justify-between gap-2 text-xs">
+                <span className="flex items-center gap-2">
+                  {x.ready ? (
+                    <Check className="size-4 text-teal shrink-0" />
+                  ) : (
+                    <span className="size-2 mx-1 rounded-full bg-coral shrink-0" />
+                  )}
+                  <span className={x.ready ? "text-foreground" : "text-muted-foreground"}>
+                    {x.label}
+                  </span>
+                </span>
+                {!x.ready && (
+                  <Link
+                    to={x.to}
+                    className="text-[11px] font-bold text-coral hover:underline shrink-0"
+                  >
+                    Add
+                  </Link>
+                )}
+              </div>
             ))}
           </FormSection>
         </div>
@@ -3198,7 +3959,7 @@ function MediaKitPreview() {
 
   return (
     <div className="creator-card overflow-hidden">
-      <div className="grid min-h-[760px] md:grid-cols-[.75fr_1.25fr]">
+      <div className="grid md:min-h-[760px] md:grid-cols-[.75fr_1.25fr]">
         <div className="bg-primary p-7 text-primary-foreground">
           <p className="text-xs font-bold text-coral">MEDIA KIT</p>
           <CreatorAvatar
@@ -3209,11 +3970,13 @@ function MediaKitPreview() {
           />
           <h2 className="mt-6 font-display text-4xl">{profile.name || "Creator"}</h2>
           <p className="mt-2 text-sm text-primary-foreground/60">{profile.category}</p>
-          <div className="mt-8 space-y-4 border-t border-primary-foreground/15 pt-6 text-xs">
-            <p>{profile.location}</p>
-            <p>{profile.email}</p>
-            <p className="break-all">{profile.profileUrl}</p>
-          </div>
+          {(profile.location || profile.email || profile.profileUrl) && (
+            <div className="mt-8 space-y-4 border-t border-primary-foreground/15 pt-6 text-xs">
+              {profile.location && <p>{profile.location}</p>}
+              {profile.email && <p>{profile.email}</p>}
+              {profile.profileUrl && <p className="break-all">{profile.profileUrl}</p>}
+            </div>
+          )}
         </div>
         <div className="p-6 sm:p-9">
           <Badge tone="coral">CREATOR</Badge>
@@ -3230,15 +3993,15 @@ function MediaKitPreview() {
           <div className="mt-8 grid grid-cols-3 gap-2 border-y py-5 text-center">
             <div>
               <strong className="text-xl">{reach}</strong>
-              <p className="text-[9px] text-muted-foreground">TOTAL REACH</p>
+              <p className="text-[10px] text-muted-foreground">TOTAL REACH</p>
             </div>
             <div>
               <strong className="text-xl">{engagement}</strong>
-              <p className="text-[9px] text-muted-foreground">AVG ENGAGEMENT</p>
+              <p className="text-[10px] text-muted-foreground">AVG ENGAGEMENT</p>
             </div>
             <div>
               <strong className="text-xl">{services.length}</strong>
-              <p className="text-[9px] text-muted-foreground">RATE PACKAGES</p>
+              <p className="text-[10px] text-muted-foreground">RATE PACKAGES</p>
             </div>
           </div>
           <h4 className="mt-8 text-xs font-black uppercase">Selected work</h4>
@@ -3289,6 +4052,7 @@ function OpportunityApplyModal({
   onApplied?: () => void;
 }) {
   const { profile } = useCurrentCreator();
+  const pitchId = useId();
   const [pitch, setPitch] = useState("");
   const [fee, setFee] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -3337,6 +4101,8 @@ function OpportunityApplyModal({
     }
   };
 
+  const trimmedLen = pitch.trim().length;
+
   return (
     <Dialog open={!!apply} onOpenChange={(o) => !o && onClose()}>
       <DialogContent>
@@ -3349,8 +4115,10 @@ function OpportunityApplyModal({
               </DialogDescription>
             </DialogHeader>
             <div className="space-y-1.5">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-foreground">Pitch Proposal</span>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label htmlFor={pitchId} className="text-xs font-bold text-foreground">
+                  Pitch Proposal
+                </label>
                 <div className="flex items-center gap-1">
                   <Button
                     type="button"
@@ -3381,12 +4149,30 @@ function OpportunityApplyModal({
                   </Button>
                 </div>
               </div>
-              <Textarea rows={5} value={pitch} onChange={(e) => setPitch(e.target.value)} />
+              <Textarea
+                id={pitchId}
+                rows={5}
+                value={pitch}
+                onChange={(e) => setPitch(e.target.value)}
+              />
+              <p
+                className={cn(
+                  "text-right text-[10px]",
+                  trimmedLen < 10 ? "font-semibold text-coral" : "text-muted-foreground",
+                )}
+              >
+                {trimmedLen < 10
+                  ? `${trimmedLen}/10 minimum characters`
+                  : `${trimmedLen} characters`}
+              </p>
             </div>
             <Labeled label={`Proposed fee (${apply.budget.currency})`}>
               <Input type="number" min={1} value={fee} onChange={(e) => setFee(e.target.value)} />
             </Labeled>
             <DialogFooter>
+              <Button type="button" variant="outline" disabled={submitting} onClick={onClose}>
+                Cancel
+              </Button>
               <Button disabled={submitting} onClick={handleSubmit}>
                 <Send /> {submitting ? "Sending..." : "Send application"}
               </Button>
@@ -3399,11 +4185,23 @@ function OpportunityApplyModal({
 }
 
 function OpportunitiesPage({ initialApplyId }: { initialApplyId?: string } = {}) {
-  const { opportunities, refreshOpportunities } = useCurrentCreator();
+  const navigate = useNavigate();
+  const {
+    profile,
+    opportunities,
+    opportunitiesLoading,
+    opportunitiesError,
+    refreshOpportunities,
+  } = useCurrentCreator();
   const [apply, setApply] = useState<WorkspaceOpportunityItem | null>(null);
+  const [inspectOpportunity, setInspectOpportunity] = useState<WorkspaceOpportunityItem | null>(null);
+  const [loadingApplyTarget, setLoadingApplyTarget] = useState(Boolean(initialApplyId));
+  const [applyTargetMissing, setApplyTargetMissing] = useState(false);
   const [trustBrand, setTrustBrand] = useState<string | null>(null);
   const [pitchStudioOpen, setPitchStudioOpen] = useState(false);
-  const [view, setView] = useState<"list" | "map" | "split">("split");
+  const [view, setView] = useState<"list" | "map" | "split">(() =>
+    typeof window !== "undefined" && window.innerWidth < 1024 ? "list" : "split",
+  );
   const [search, setSearch] = useState("");
   const [cat, setCat] = useState("all");
   const [budgetTier, setBudgetTier] = useState("all");
@@ -3414,61 +4212,97 @@ function OpportunitiesPage({ initialApplyId }: { initialApplyId?: string } = {})
   const [focus, setFocus] = useState<string | null>(null);
 
   useEffect(() => {
-    if (initialApplyId) {
-      const target = opportunities.find((o) => o.id === initialApplyId);
-      if (target) {
-        setApply(target);
-      } else {
-        creatorApi
-          .getOpportunities({ id: initialApplyId })
-          .then((res: any) => {
-            const list = Array.isArray(res) ? res : res?.results || [];
-            const item = list.find((x: any) => String(x.id) === initialApplyId) || list[0];
-            if (item) {
-              const budgetNum =
-                typeof item.budget === "number"
-                  ? item.budget
-                  : item.total_budget_cents
-                    ? item.total_budget_cents / 100
-                    : 500;
-              setApply({
-                id: String(item.id),
-                name: item.title || item.name || "Campaign Opportunity",
-                business: item.business || item.business_name || "Partner Brand",
-                category: item.category || item.category_name || "General",
-                place: {
-                  id: `loc_${item.id}`,
-                  name: item.location || item.location_text || "Kerala, India",
-                  level: "city",
-                  country: "India",
-                  countryCode: "IN",
-                  lat: typeof item.lat === "number" ? item.lat : 9.9312,
-                  lng: typeof item.lng === "number" ? item.lng : 76.2673,
-                },
-                remote: false,
-                platform: item.platform || "Instagram",
-                deliverables:
-                  item.deliverables || item.deliverables_spec || "Campaign deliverables",
-                budget: {
-                  min: item.budget?.min ?? budgetNum,
-                  max: item.budget?.max ?? budgetNum,
-                  currency: item.currency || "INR",
-                },
-                deadline: item.deadline
-                  ? new Date(item.deadline).toLocaleDateString("en-US", {
-                      month: "short",
-                      day: "numeric",
-                    })
-                  : "Open",
-                creators: item.creators || item.creators_needed || 1,
-                match: 95,
-              });
-            }
-          })
-          .catch(() => {});
+    if (typeof window === "undefined") return;
+    const onResize = () => {
+      if (window.innerWidth < 1024) {
+        setView((v) => (v === "split" ? "list" : v));
       }
+    };
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
+
+  useEffect(() => {
+    if (!initialApplyId) {
+      setLoadingApplyTarget(false);
+      setApplyTargetMissing(false);
+      return;
     }
-  }, [initialApplyId, opportunities]);
+    const target = opportunities.find((o) => o.id === initialApplyId);
+    if (target) {
+      setApply(target);
+      setLoadingApplyTarget(false);
+      setApplyTargetMissing(false);
+      return;
+    }
+    if (opportunitiesLoading) {
+      setLoadingApplyTarget(true);
+      return;
+    }
+    let active = true;
+    setLoadingApplyTarget(true);
+    creatorApi
+      .getOpportunities({ id: initialApplyId })
+      .then((res: any) => {
+        if (!active) return;
+        const list = Array.isArray(res) ? res : res?.results || [];
+        const item = list.find((x: any) => String(x.id) === initialApplyId);
+        if (item) {
+          const budgetNum =
+            typeof item.budget === "number"
+              ? item.budget
+              : item.total_budget_cents
+                ? item.total_budget_cents / 100
+                : 500;
+          setApply({
+            id: String(item.id),
+            name: item.title || item.name || "Campaign Opportunity",
+            business: item.business || item.business_name || "Partner Brand",
+            category: item.category || item.category_name || "General",
+            place: {
+              id: `loc_${item.id}`,
+              name: item.location || item.location_text || "Remote",
+              level: "city",
+              country: "India",
+              countryCode: "IN",
+              lat: typeof item.lat === "number" ? item.lat : 9.9312,
+              lng: typeof item.lng === "number" ? item.lng : 76.2673,
+            },
+            remote: !item.location_text,
+            platform: item.platform || "Instagram",
+            deliverables:
+              item.deliverables || item.deliverables_spec || "Campaign deliverables",
+            budget: {
+              min: item.budget?.min ?? budgetNum,
+              max: item.budget?.max ?? budgetNum,
+              currency: item.currency || "INR",
+            },
+            deadline: item.deadline
+              ? new Date(item.deadline).toLocaleDateString("en-US", {
+                  month: "short",
+                  day: "numeric",
+                })
+              : "Open",
+            creators: item.creators || item.creators_needed || 1,
+            match: 95,
+          });
+          setApplyTargetMissing(false);
+        } else {
+          setApplyTargetMissing(true);
+        }
+      })
+      .catch(() => {
+        if (active) setApplyTargetMissing(true);
+      })
+      .finally(() => {
+        if (active) setLoadingApplyTarget(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [initialApplyId, opportunities, opportunitiesLoading]);
+
+  const filterCurrency = opportunities[0]?.budget.currency || profile.currency || "INR";
 
   const results = useMemo(() => {
     return opportunities.filter((o) => {
@@ -3491,11 +4325,11 @@ function OpportunitiesPage({ initialApplyId }: { initialApplyId?: string } = {})
         const oPlat = (o.platform || "").toLowerCase();
         if (!oPlat.includes(pLower)) return false;
       }
-      if (budgetTier === "under500") {
-        if (o.budget.max > 50000) return false;
-      } else if (budgetTier === "500-2k") {
-        if (o.budget.max < 25000 || o.budget.min > 250000) return false;
-      } else if (budgetTier === "2k+") {
+      if (budgetTier === "under50k") {
+        if (o.budget.max >= 50000) return false;
+      } else if (budgetTier === "50k-200k") {
+        if (o.budget.max < 50000 || o.budget.min > 200000) return false;
+      } else if (budgetTier === "200k+") {
         if (o.budget.max < 200000) return false;
       }
       if (loc) {
@@ -3523,6 +4357,13 @@ function OpportunitiesPage({ initialApplyId }: { initialApplyId?: string } = {})
       })),
     [results],
   );
+  const activeFilterCount =
+    (search.trim() ? 1 : 0) +
+    (cat !== "all" ? 1 : 0) +
+    (plat !== "all" ? 1 : 0) +
+    (budgetTier !== "all" ? 1 : 0) +
+    (loc ? 1 : 0);
+
   const resetFilters = () => {
     setSearch("");
     setCat("all");
@@ -3530,6 +4371,13 @@ function OpportunitiesPage({ initialApplyId }: { initialApplyId?: string } = {})
     setBudgetTier("all");
     setLoc(null);
     setRadius(100);
+  };
+
+  const handleCloseApplyModal = () => {
+    setApply(null);
+    if (initialApplyId) {
+      void navigate({ to: "/opportunities" });
+    }
   };
 
   const filters = (
@@ -3598,14 +4446,21 @@ function OpportunitiesPage({ initialApplyId }: { initialApplyId?: string } = {})
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="all">Any budget</SelectItem>
-            <SelectItem value="under500">Under ₹50,000</SelectItem>
-            <SelectItem value="500-2k">₹50,000 – ₹2,00,000</SelectItem>
-            <SelectItem value="2k+">₹2,00,000+</SelectItem>
+            <SelectItem value="under50k">
+              Under {formatMoney({ amount: 50000, currency: filterCurrency })}
+            </SelectItem>
+            <SelectItem value="50k-200k">
+              {formatMoney({ amount: 50000, currency: filterCurrency })} –{" "}
+              {formatMoney({ amount: 200000, currency: filterCurrency })}
+            </SelectItem>
+            <SelectItem value="200k+">
+              {formatMoney({ amount: 200000, currency: filterCurrency })}+
+            </SelectItem>
           </SelectContent>
         </Select>
       </Labeled>
       <Button variant="ghost" size="sm" onClick={resetFilters}>
-        Reset filters
+        Reset filters{activeFilterCount > 0 ? ` (${activeFilterCount})` : ""}
       </Button>
     </div>
   );
@@ -3618,32 +4473,66 @@ function OpportunitiesPage({ initialApplyId }: { initialApplyId?: string } = {})
           : "grid-cols-1 sm:grid-cols-2 xl:grid-cols-3",
       )}
     >
-      {results.map((o) => (
-        <div
-          key={o.id}
-          className={cn("rounded-2xl transition min-w-0", focus === o.id && "ring-2 ring-coral")}
-        >
-          <CampaignCard
-            item={o}
-            onApply={() => setApply(o)}
-            onViewTrust={(b) => setTrustBrand(b)}
-          />
+      {opportunitiesLoading && opportunities.length === 0 ? (
+        Array.from({ length: 4 }).map((_, idx) => (
+          <Skeleton key={idx} className="h-72 rounded-2xl" />
+        ))
+      ) : opportunitiesError && opportunities.length === 0 ? (
+        <div className="creator-card col-span-full border-destructive/40 bg-destructive/5 p-5 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2 text-xs font-semibold text-destructive">
+            <AlertCircle className="size-4 shrink-0" />
+            <span>{opportunitiesError}</span>
+          </div>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => void refreshOpportunities()}
+            className="gap-1.5 text-xs"
+          >
+            <RefreshCw className="size-3.5" /> Retry
+          </Button>
         </div>
-      ))}
-      {!results.length && (
-        <div className="creator-card col-span-full p-8 text-center text-sm text-muted-foreground">
-          {opportunities.length === 0
-            ? "No campaigns found matching your criteria."
-            : "No opportunities here yet. Try a wider radius or another location."}
-        </div>
+      ) : (
+        <>
+          {results.map((o) => (
+            <div
+              key={o.id}
+              className={cn("rounded-2xl transition min-w-0", focus === o.id && "ring-2 ring-coral")}
+            >
+              <CampaignCard
+                item={o}
+                onView={() => setInspectOpportunity(o)}
+                onApply={() => setApply(o)}
+                onViewTrust={(b) => setTrustBrand(b)}
+              />
+            </div>
+          ))}
+          {!results.length && (
+            <div className="creator-card col-span-full p-8 text-center text-sm text-muted-foreground space-y-3">
+              <p>
+                {opportunities.length === 0
+                  ? "No open campaigns are available right now. Check back soon."
+                  : "No opportunities match your active filters. Try a wider radius or reset your filters."}
+              </p>
+              {activeFilterCount > 0 && (
+                <Button variant="outline" size="sm" onClick={resetFilters}>
+                  Reset filters
+                </Button>
+              )}
+            </div>
+          )}
+        </>
       )}
     </div>
   );
 
   return (
     <div>
-      <PageTop label="DISCOVER CAMPAIGNS WORLDWIDE">
-        <div className="flex items-center gap-2">
+      <PageTop
+        label="DISCOVER CAMPAIGNS WORLDWIDE"
+        {...(initialApplyId ? { title: "Apply to campaign" } : {})}
+      >
+        <div className="flex flex-wrap items-center gap-2">
           <Button
             variant="outline"
             size="sm"
@@ -3658,6 +4547,23 @@ function OpportunitiesPage({ initialApplyId }: { initialApplyId?: string } = {})
           </Badge>
         </div>
       </PageTop>
+      {initialApplyId && loadingApplyTarget && !apply && (
+        <div className="mb-4 creator-card p-5 flex items-center gap-3 text-xs font-semibold text-muted-foreground">
+          <Loader2 className="size-4 animate-spin text-coral" />
+          <span>Loading campaign application details...</span>
+        </div>
+      )}
+      {initialApplyId && !loadingApplyTarget && applyTargetMissing && !apply && (
+        <div className="mb-4 creator-card border-destructive/40 bg-destructive/5 p-5 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2 text-xs font-semibold text-destructive">
+            <AlertCircle className="size-4 shrink-0" />
+            <span>This campaign could not be found or is no longer accepting applications.</span>
+          </div>
+          <Button variant="outline" size="sm" asChild>
+            <Link to="/opportunities">Browse all opportunities</Link>
+          </Button>
+        </div>
+      )}
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <Tabs value={view} onValueChange={(v) => setView(v as typeof view)}>
           <TabsList>
@@ -3669,8 +4575,13 @@ function OpportunitiesPage({ initialApplyId }: { initialApplyId?: string } = {})
           </TabsList>
         </Tabs>
         <div className="flex items-center gap-2">
-          <Button variant="outline" className="lg:hidden" onClick={() => setFiltersOpen(true)}>
+          <Button variant="outline" className="lg:hidden gap-1.5" onClick={() => setFiltersOpen(true)}>
             Filters
+            {activeFilterCount > 0 && (
+              <span className="rounded-full bg-coral px-1.5 py-0.5 text-[10px] font-bold text-primary-foreground">
+                {activeFilterCount}
+              </span>
+            )}
           </Button>
         </div>
       </div>
@@ -3713,6 +4624,7 @@ function OpportunitiesPage({ initialApplyId }: { initialApplyId?: string } = {})
                 o && (
                   <CampaignCard
                     item={o}
+                    onView={() => setInspectOpportunity(o)}
                     onApply={() => setApply(o)}
                     onViewTrust={(b) => setTrustBrand(b)}
                   />
@@ -3730,9 +4642,93 @@ function OpportunitiesPage({ initialApplyId }: { initialApplyId?: string } = {})
           <div className="p-4">{filters}</div>
         </SheetContent>
       </Sheet>
+      <Dialog
+        open={!!inspectOpportunity}
+        onOpenChange={(o) => !o && setInspectOpportunity(null)}
+      >
+        <DialogContent className="sm:max-w-lg">
+          {inspectOpportunity && (
+            <>
+              <DialogHeader>
+                <div className="flex items-center gap-2">
+                  <Badge tone="coral">{inspectOpportunity.match}% MATCH</Badge>
+                  <span className="text-[11px] font-bold uppercase text-muted-foreground">
+                    {inspectOpportunity.category}
+                  </span>
+                </div>
+                <DialogTitle className="mt-2 font-display text-2xl">
+                  {inspectOpportunity.name}
+                </DialogTitle>
+                <DialogDescription>
+                  {inspectOpportunity.business} · {placeLabel(inspectOpportunity.place)}
+                  {inspectOpportunity.remote ? " · Remote OK" : ""}
+                </DialogDescription>
+              </DialogHeader>
+              <div className="space-y-3 py-2 text-xs">
+                <div className="grid grid-cols-2 gap-3 rounded-lg border bg-muted/30 p-3">
+                  <div>
+                    <p className="text-[10px] uppercase text-muted-foreground">Budget</p>
+                    <strong className="text-sm">{formatRange(inspectOpportunity.budget)}</strong>
+                  </div>
+                  <div>
+                    <p className="text-[10px] uppercase text-muted-foreground">Deadline</p>
+                    <strong className="text-sm">{inspectOpportunity.deadline}</strong>
+                  </div>
+                  <div>
+                    <p className="text-[10px] uppercase text-muted-foreground">Platform</p>
+                    <strong>{inspectOpportunity.platform}</strong>
+                  </div>
+                  <div>
+                    <p className="text-[10px] uppercase text-muted-foreground">Creators Needed</p>
+                    <strong>{inspectOpportunity.creators}</strong>
+                  </div>
+                </div>
+                <div>
+                  <p className="mb-1 text-[10px] font-bold uppercase text-muted-foreground">
+                    Deliverables
+                  </p>
+                  <p className="text-sm leading-relaxed text-foreground">
+                    {inspectOpportunity.deliverables}
+                  </p>
+                </div>
+              </div>
+              <DialogFooter className="flex-wrap gap-2">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  onClick={() => {
+                    const b = inspectOpportunity.business;
+                    setInspectOpportunity(null);
+                    setTrustBrand(b);
+                  }}
+                >
+                  Brand Reviews
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setInspectOpportunity(null)}
+                >
+                  Close
+                </Button>
+                <Button
+                  type="button"
+                  onClick={() => {
+                    const target = inspectOpportunity;
+                    setInspectOpportunity(null);
+                    setApply(target);
+                  }}
+                >
+                  <Send className="size-3.5" /> Apply to Campaign
+                </Button>
+              </DialogFooter>
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
       <OpportunityApplyModal
         apply={apply}
-        onClose={() => setApply(null)}
+        onClose={handleCloseApplyModal}
         onApplied={() => void refreshOpportunities()}
       />
       <BrandTrustDialog
@@ -3747,10 +4743,12 @@ function OpportunitiesPage({ initialApplyId }: { initialApplyId?: string } = {})
 
 function CampaignCard({
   item,
+  onView,
   onApply,
   onViewTrust,
 }: {
   item: WorkspaceOpportunityItem;
+  onView?: () => void;
   onApply: () => void;
   onViewTrust?: (business: string) => void;
 }) {
@@ -3853,7 +4851,7 @@ function CampaignCard({
           variant="outline"
           size="sm"
           className="flex-1 min-w-[110px] rounded-xl text-xs"
-          onClick={onApply}
+          onClick={onView || onApply}
         >
           View Opportunity
         </Button>
@@ -3871,7 +4869,7 @@ function CampaignCard({
 
 function SettingsPage() {
   const navigate = useNavigate();
-  const { profile, refreshProfile } = useCurrentCreator();
+  const { profile, loading, refreshProfile } = useCurrentCreator();
   const [activeTab, setActiveTab] = useState("Account");
 
   // Account details state
@@ -3913,15 +4911,18 @@ function SettingsPage() {
   // Security state
   const [mfaEnabled, setMfaEnabled] = useState(!!profile.mfa_enabled);
   const [togglingMfa, setTogglingMfa] = useState(false);
+  const [confirmDisableMfa, setConfirmDisableMfa] = useState(false);
   const [pwModalOpen, setPwModalOpen] = useState(false);
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
+  const [showPwFields, setShowPwFields] = useState(false);
   const [changingPw, setChangingPw] = useState(false);
 
   // Danger zone state
   const [danger, setDanger] = useState(false);
   const [deletePassword, setDeletePassword] = useState("");
+  const [showDeletePw, setShowDeletePw] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
   // Sync state when profile loads
@@ -3952,6 +4953,10 @@ function SettingsPage() {
   }, [profile]);
 
   const handleSaveAccount = async () => {
+    if (!name.trim()) {
+      toast.error("Display name cannot be empty");
+      return;
+    }
     try {
       setSavingAccount(true);
       await creatorApi.updateProfile({ name: name.trim(), display_name: name.trim() });
@@ -4027,11 +5032,12 @@ function SettingsPage() {
     }
   };
 
-  const handleToggleMfa = async () => {
+  const executeToggleMfa = async () => {
     try {
       setTogglingMfa(true);
       const res = await creatorApi.toggleMfa(!mfaEnabled);
       setMfaEnabled(res.mfa_enabled);
+      setConfirmDisableMfa(false);
       toast.success(
         res.detail || `Two-step verification ${res.mfa_enabled ? "enabled" : "disabled"}`,
       );
@@ -4041,6 +5047,14 @@ function SettingsPage() {
     } finally {
       setTogglingMfa(false);
     }
+  };
+
+  const handleToggleMfa = () => {
+    if (mfaEnabled) {
+      setConfirmDisableMfa(true);
+      return;
+    }
+    void executeToggleMfa();
   };
 
   const handleChangePassword = async () => {
@@ -4110,23 +5124,32 @@ function SettingsPage() {
     "Danger zone",
   ];
 
+  if (loading && !profile.id) {
+    return <WorkspacePageSkeleton />;
+  }
+
   return (
     <div>
       <PageTop label="MAKE THE WORKSPACE YOURS" />
       <div className="grid gap-6 lg:grid-cols-[220px_1fr]">
-        <aside className="creator-card h-fit p-2">
-          {tabs.map((tab) => (
-            <button
-              key={tab}
-              onClick={() => setActiveTab(tab)}
-              className={cn(
-                "w-full rounded-md px-3 py-2.5 text-left text-xs font-bold transition",
-                activeTab === tab ? "bg-primary text-primary-foreground" : "hover:bg-muted",
-              )}
-            >
-              {tab}
-            </button>
-          ))}
+        <aside className="creator-card h-fit p-2 overflow-x-auto">
+          <div className="flex gap-1 lg:flex-col" role="tablist" aria-label="Settings sections">
+            {tabs.map((tab) => (
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === tab}
+                key={tab}
+                onClick={() => setActiveTab(tab)}
+                className={cn(
+                  "shrink-0 rounded-md px-3 py-2.5 text-left text-xs font-bold transition lg:w-full",
+                  activeTab === tab ? "bg-primary text-primary-foreground" : "hover:bg-muted",
+                )}
+              >
+                {tab}
+              </button>
+            ))}
+          </div>
         </aside>
 
         <div className="space-y-6">
@@ -4142,6 +5165,9 @@ function SettingsPage() {
                 </Labeled>
                 <Labeled label="Email (Primary Credential)">
                   <Input value={profile.email} disabled className="bg-muted cursor-not-allowed" />
+                  <span className="text-[11px] font-normal text-muted-foreground">
+                    Primary sign-in email is locked for account security.
+                  </span>
                 </Labeled>
               </div>
               <Button disabled={savingAccount} onClick={handleSaveAccount}>
@@ -4313,8 +5339,50 @@ function SettingsPage() {
         </div>
       </div>
 
+      {/* Confirm Disable MFA Dialog */}
+      <Dialog open={confirmDisableMfa} onOpenChange={setConfirmDisableMfa}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Turn off two-step verification?</DialogTitle>
+            <DialogDescription>
+              Disabling two-step verification removes the email code check when signing in from new
+              devices. Are you sure you want to turn off MFA?
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={togglingMfa}
+              onClick={() => setConfirmDisableMfa(false)}
+            >
+              Keep MFA Enabled
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={togglingMfa}
+              onClick={() => void executeToggleMfa()}
+            >
+              {togglingMfa ? "Updating..." : "Turn off MFA"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
       {/* Change Password Dialog */}
-      <Dialog open={pwModalOpen} onOpenChange={setPwModalOpen}>
+      <Dialog
+        open={pwModalOpen}
+        onOpenChange={(open) => {
+          setPwModalOpen(open);
+          if (!open) {
+            setCurrentPassword("");
+            setNewPassword("");
+            setConfirmPassword("");
+            setShowPwFields(false);
+          }
+        }}
+      >
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Change your password</DialogTitle>
@@ -4324,16 +5392,27 @@ function SettingsPage() {
           </DialogHeader>
           <div className="grid gap-3 py-2">
             <Labeled label="Current password">
-              <Input
-                type="password"
-                placeholder="••••••••"
-                value={currentPassword}
-                onChange={(e) => setCurrentPassword(e.target.value)}
-              />
+              <div className="relative">
+                <Input
+                  type={showPwFields ? "text" : "password"}
+                  placeholder="••••••••"
+                  value={currentPassword}
+                  onChange={(e) => setCurrentPassword(e.target.value)}
+                  className="pr-10"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPwFields((v) => !v)}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                  aria-label={showPwFields ? "Hide passwords" : "Show passwords"}
+                >
+                  {showPwFields ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+                </button>
+              </div>
             </Labeled>
             <Labeled label="New password (min 8 characters)">
               <Input
-                type="password"
+                type={showPwFields ? "text" : "password"}
                 placeholder="••••••••"
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}
@@ -4341,7 +5420,7 @@ function SettingsPage() {
             </Labeled>
             <Labeled label="Confirm new password">
               <Input
-                type="password"
+                type={showPwFields ? "text" : "password"}
                 placeholder="••••••••"
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
@@ -4360,7 +5439,16 @@ function SettingsPage() {
       </Dialog>
 
       {/* Danger Zone Account Deletion Confirmation Dialog */}
-      <Dialog open={danger} onOpenChange={setDanger}>
+      <Dialog
+        open={danger}
+        onOpenChange={(open) => {
+          setDanger(open);
+          if (!open) {
+            setDeletePassword("");
+            setShowDeletePw(false);
+          }
+        }}
+      >
         <DialogContent>
           <DialogHeader>
             <DialogTitle className="text-destructive">
@@ -4373,12 +5461,23 @@ function SettingsPage() {
           </DialogHeader>
           <div className="py-2">
             <Labeled label="Enter your password to authorize deletion">
-              <Input
-                type="password"
-                placeholder="Enter your current password"
-                value={deletePassword}
-                onChange={(e) => setDeletePassword(e.target.value)}
-              />
+              <div className="relative">
+                <Input
+                  type={showDeletePw ? "text" : "password"}
+                  placeholder="Enter your current password"
+                  value={deletePassword}
+                  onChange={(e) => setDeletePassword(e.target.value)}
+                  className="pr-10"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowDeletePw((v) => !v)}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                  aria-label={showDeletePw ? "Hide password" : "Show password"}
+                >
+                  {showDeletePw ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+                </button>
+              </div>
             </Labeled>
           </div>
           <DialogFooter>
@@ -4406,13 +5505,15 @@ function SettingToggle({
   checked?: boolean;
   onChange?: (v: boolean) => void;
 }) {
+  const switchId = useId();
   return (
     <div className="flex items-center justify-between gap-4 border-b pb-4 last:border-0 last:pb-0">
-      <div>
+      <label htmlFor={switchId} className="cursor-pointer">
         <p className="text-sm font-bold">{title}</p>
         <p className="text-xs text-muted-foreground">{desc}</p>
-      </div>
+      </label>
       <Switch
+        id={switchId}
         checked={checked}
         {...(onChange !== undefined ? { onCheckedChange: onChange } : {})}
       />
@@ -4429,6 +5530,7 @@ function LocationSearch({
   onChange: (p: Place | null) => void;
   placeholder?: string;
 }) {
+  const listboxId = useId();
   const [q, setQ] = useState("");
   const [open, setOpen] = useState(false);
   const [apiPlaces, setApiPlaces] = useState<Place[]>([]);
@@ -4545,6 +5647,10 @@ function LocationSearch({
         <Input
           value={q}
           placeholder={placeholder}
+          role="combobox"
+          aria-expanded={open && (combinedPlaces.length > 0 || Boolean(customPlace) || loading)}
+          aria-autocomplete="list"
+          aria-controls={listboxId}
           onChange={(e) => {
             setQ(e.target.value);
             setOpen(true);
@@ -4555,13 +5661,19 @@ function LocationSearch({
         />
       )}
       {open && !value && (combinedPlaces.length > 0 || customPlace || loading) && (
-        <div className="absolute z-[1000] mt-1 max-h-60 w-full overflow-y-auto rounded-md border bg-popover shadow-lg">
+        <div
+          id={listboxId}
+          role="listbox"
+          className="absolute z-[1000] mt-1 max-h-60 w-full overflow-y-auto rounded-md border bg-popover shadow-lg"
+        >
           {loading && combinedPlaces.length === 0 && (
             <div className="px-3 py-2 text-xs text-muted-foreground">Searching locations…</div>
           )}
           {combinedPlaces.map((p) => (
             <button
               type="button"
+              role="option"
+              aria-selected={false}
               key={p.id}
               className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs hover:bg-muted"
               onMouseDown={(e) => e.preventDefault()}
@@ -4576,6 +5688,8 @@ function LocationSearch({
           {customPlace && (
             <button
               type="button"
+              role="option"
+              aria-selected={false}
               className="flex w-full items-center justify-between gap-2 border-t px-3 py-2 text-left text-xs text-primary hover:bg-muted"
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => handleSelect(customPlace)}
@@ -4644,6 +5758,7 @@ function CategoryPicker({
       {categories.map((c) => (
         <button
           type="button"
+          aria-pressed={sel.includes(c)}
           key={c}
           onClick={() => toggle(c)}
           className={cn(

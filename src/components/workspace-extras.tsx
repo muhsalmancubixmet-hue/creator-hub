@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Copy, ImagePlus, Inbox, Plus, Send, Upload } from "lucide-react";
+import { Copy, ImagePlus, Inbox, Plus, Send, ShieldAlert, Trash2, Upload } from "lucide-react";
 import { toast } from "sonner";
+import { detectContactLeakage, reportFlaggedContactAttempt } from "@/lib/contact-guard";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -115,7 +116,13 @@ export function useImagePicker(
     <input ref={ref} type="file" accept={accept} className="hidden" onChange={handleFileChange} />
   );
 
-  return { src, isVideo, input, pick: () => ref.current?.click(), uploading };
+  const reset = () => {
+    setSrc(initial);
+    setIsVideo(/\.(mp4|webm|mov|m4v)(\?|$)/i.test(initial));
+    if (ref.current) ref.current.value = "";
+  };
+
+  return { src, isVideo, input, pick: () => ref.current?.click(), uploading, reset };
 }
 
 export function EditProfileDrawer({
@@ -381,10 +388,12 @@ export function EditServiceDialog({
   service,
   onClose,
   onSaved,
+  onDeleted,
 }: {
   service: SItem | null;
   onClose: () => void;
   onSaved?: (() => void) | undefined;
+  onDeleted?: (() => void) | undefined;
 }) {
   const [contact, setContact] = useState(() => Boolean(service?.isContactForPrice));
   const [name, setName] = useState(service?.name ?? "");
@@ -395,9 +404,14 @@ export function EditServiceDialog({
     service?.price?.currency ?? service?.currency ?? "INR",
   );
   const [saving, setSaving] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   useEffect(() => {
-    if (!service) return;
+    if (!service) {
+      setConfirmDelete(false);
+      return;
+    }
     setContact(Boolean(service.isContactForPrice));
     setName(service.name ?? "");
     setDeliverables(service.deliverables ?? "");
@@ -438,82 +452,149 @@ export function EditServiceDialog({
     }
   };
 
+  const handleDelete = async () => {
+    if (!service) return;
+    setDeleting(true);
+    try {
+      await creatorApi.deleteService(service.id);
+      toast.success("Service deleted");
+      setConfirmDelete(false);
+      onDeleted?.();
+      onClose();
+    } catch (err: any) {
+      toast.error(err?.response?.data?.detail || "Failed to delete service");
+    } finally {
+      setDeleting(false);
+    }
+  };
+
   return (
-    <Dialog
-      open={!!service}
-      onOpenChange={(o) => {
-        if (!o) onClose();
-      }}
-    >
-      <DialogContent>
-        {service && (
-          <>
-            <DialogHeader>
-              <DialogTitle>Edit service</DialogTitle>
-              <DialogDescription>Set how brands see this offer.</DialogDescription>
-            </DialogHeader>
-            <Field label="Service name">
-              <Input value={name} onChange={(e) => setName(e.target.value)} />
-            </Field>
-            <Field label="Deliverables">
-              <Textarea
-                rows={2}
-                value={deliverables}
-                onChange={(e) => setDeliverables(e.target.value)}
-              />
-            </Field>
-            <Field label="Turnaround (days)">
-              <Input
-                type="number"
-                min={1}
-                value={turnaroundDays}
-                onChange={(e) => setTurnaroundDays(Math.max(1, Number(e.target.value) || 1))}
-              />
-            </Field>
-            <div className="flex items-center justify-between rounded-md border p-3">
-              <div>
-                <p className="text-sm font-bold">Contact for price</p>
-                <p className="text-xs text-muted-foreground">
-                  Hide the price and invite brands to ask.
-                </p>
+    <>
+      <Dialog
+        open={!!service}
+        onOpenChange={(o) => {
+          if (!o) onClose();
+        }}
+      >
+        <DialogContent>
+          {service && (
+            <>
+              <DialogHeader>
+                <DialogTitle>Edit service</DialogTitle>
+                <DialogDescription>Set how brands see this offer.</DialogDescription>
+              </DialogHeader>
+              <Field label="Service name">
+                <Input value={name} onChange={(e) => setName(e.target.value)} />
+              </Field>
+              <Field label="Deliverables">
+                <Textarea
+                  rows={2}
+                  value={deliverables}
+                  onChange={(e) => setDeliverables(e.target.value)}
+                />
+              </Field>
+              <Field label="Turnaround (days)">
+                <Input
+                  type="number"
+                  min={1}
+                  value={turnaroundDays}
+                  onChange={(e) => setTurnaroundDays(Math.max(1, Number(e.target.value) || 1))}
+                />
+              </Field>
+              <div className="flex items-center justify-between rounded-md border p-3">
+                <div>
+                  <p className="text-sm font-bold">Contact for price</p>
+                  <p className="text-xs text-muted-foreground">
+                    Hide the price and invite brands to ask.
+                  </p>
+                </div>
+                <Switch checked={contact} onCheckedChange={setContact} />
               </div>
-              <Switch checked={contact} onCheckedChange={setContact} />
-            </div>
-            {!contact && (
-              <div className="grid grid-cols-[1fr_120px] gap-3">
-                <Field label="Starting price">
-                  <Input
-                    type="number"
-                    min={1}
-                    value={priceAmount}
-                    onChange={(e) => setPriceAmount(Number(e.target.value) || 0)}
-                  />
-                </Field>
-                <Field label="Currency">
-                  <Select value={currency} onValueChange={setCurrency}>
-                    <SelectTrigger>
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {currencies.map((c) => (
-                        <SelectItem key={c.code} value={c.code}>
-                          {c.code}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </Field>
-              </div>
-            )}
-            <DialogFooter>
-              <Button disabled={saving} onClick={() => void handleSave()}>
-                {saving ? "Saving..." : "Save service"}
-              </Button>
-            </DialogFooter>
-          </>
-        )}
-      </DialogContent>
-    </Dialog>
+              {!contact && (
+                <div className="grid grid-cols-[1fr_120px] gap-3">
+                  <Field label="Starting price">
+                    <Input
+                      type="number"
+                      min={1}
+                      value={priceAmount}
+                      onChange={(e) => setPriceAmount(Number(e.target.value) || 0)}
+                    />
+                  </Field>
+                  <Field label="Currency">
+                    <Select value={currency} onValueChange={setCurrency}>
+                      <SelectTrigger>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {currencies.map((c) => (
+                          <SelectItem key={c.code} value={c.code}>
+                            {c.code}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </Field>
+                </div>
+              )}
+              <DialogFooter className="flex-col-reverse gap-2 sm:flex-row sm:justify-between">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  className="text-destructive hover:bg-destructive/10 hover:text-destructive sm:mr-auto"
+                  disabled={saving || deleting}
+                  onClick={() => setConfirmDelete(true)}
+                >
+                  <Trash2 className="size-4" /> Delete service
+                </Button>
+                <div className="flex flex-wrap justify-end gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={saving || deleting}
+                    onClick={onClose}
+                  >
+                    Cancel
+                  </Button>
+                  <Button disabled={saving || deleting} onClick={() => void handleSave()}>
+                    {saving ? "Saving..." : "Save service"}
+                  </Button>
+                </div>
+              </DialogFooter>
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={confirmDelete} onOpenChange={setConfirmDelete}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Delete service?</DialogTitle>
+            <DialogDescription>
+              Are you sure you want to delete &ldquo;{service?.name}&rdquo;? Brands will no longer
+              see this offer on your profile or media kit.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={deleting}
+              onClick={() => setConfirmDelete(false)}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={deleting}
+              onClick={() => void handleDelete()}
+            >
+              {deleting ? "Deleting..." : "Delete service"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }
 
@@ -538,9 +619,21 @@ export function ComposeDialog({
   }, [inquiryId, inquiries, open]);
 
   const targetInquiryId = inquiryId || selectedInquiryId;
+  const contactGuard = detectContactLeakage(text);
 
   const handleSend = async () => {
     if (!text.trim() || !targetInquiryId) return;
+    if (contactGuard.isBlocked) {
+      toast.error(contactGuard.reason);
+      void reportFlaggedContactAttempt({
+        portal: "CREATOR_HUB",
+        threadId: targetInquiryId,
+        counterpartyName: to || "Brand",
+        rawText: text,
+        violations: contactGuard.violations,
+      });
+      return;
+    }
     setSending(true);
     try {
       await creatorApi.sendInquiryReply(targetInquiryId, { body: text.trim() });
@@ -588,6 +681,15 @@ export function ComposeDialog({
             after you apply to a campaign.
           </p>
         )}
+        {contactGuard.isBlocked && (
+          <div className="flex items-start gap-2 rounded-xl border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+            <ShieldAlert className="mt-0.5 size-4 shrink-0" />
+            <div>
+              <p className="font-extrabold">Contact Sharing Blocked</p>
+              <p className="text-[11px] opacity-90">{contactGuard.reason}</p>
+            </div>
+          </div>
+        )}
         <Field label="Message">
           <Textarea
             rows={5}
@@ -598,7 +700,15 @@ export function ComposeDialog({
         </Field>
         <DialogFooter>
           <Button
-            disabled={!text.trim() || !targetInquiryId || sending}
+            type="button"
+            variant="outline"
+            disabled={sending}
+            onClick={() => onOpenChange(false)}
+          >
+            Cancel
+          </Button>
+          <Button
+            disabled={!text.trim() || !targetInquiryId || sending || contactGuard.isBlocked}
             onClick={() => void handleSend()}
           >
             <Send /> {sending ? "Sending..." : "Send"}
@@ -786,8 +896,15 @@ export function DropZone({
         if (f) onFile(f);
       }}
       onClick={() => !disabled && ref.current?.click()}
+      onKeyDown={(e) => {
+        if (!disabled && (e.key === "Enter" || e.key === " ")) {
+          e.preventDefault();
+          ref.current?.click();
+        }
+      }}
       role="button"
-      tabIndex={0}
+      tabIndex={disabled ? -1 : 0}
+      aria-label="Upload draft video or image"
       className={`grid min-h-36 cursor-pointer place-items-center rounded-md border-2 border-dashed p-4 text-center transition ${over ? "border-coral bg-coral-soft" : "bg-muted/50 hover:bg-muted"} ${disabled ? "opacity-60 pointer-events-none" : ""}`}
     >
       <span>

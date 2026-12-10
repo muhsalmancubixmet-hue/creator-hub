@@ -2,6 +2,14 @@ import { useState } from "react";
 import { AlertCircle, Check, Loader2, RefreshCw, ShieldCheck, UserRound, Zap } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Badge, PageTop } from "@/components/workspace-shared";
 import { cn } from "@/lib/utils";
@@ -42,6 +50,7 @@ export default function SubscriptionSection() {
 
   const [checkingOutPlanId, setCheckingOutPlanId] = useState<string | null>(null);
   const [updatingRenewal, setUpdatingRenewal] = useState(false);
+  const [confirmCancelOpen, setConfirmCancelOpen] = useState(false);
 
   const paidPlans = plans.filter((p) => p.price_cents > 0);
   const defaultProPlan = paidPlans[0] || null;
@@ -78,6 +87,7 @@ export default function SubscriptionSection() {
     setUpdatingRenewal(true);
     try {
       await cancelRenewal();
+      setConfirmCancelOpen(false);
       toast.info(
         "Auto-renewal cancelled. Your Pro privileges remain active until the end of the current period.",
       );
@@ -154,7 +164,7 @@ export default function SubscriptionSection() {
           )}
         >
           <div className="flex items-center gap-3">
-            <span className="grid size-11 place-items-center rounded-xl bg-primary text-primary-foreground">
+            <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-primary text-primary-foreground">
               {isPro ? <Zap className="size-5" /> : <UserRound className="size-5" />}
             </span>
             <div>
@@ -180,13 +190,13 @@ export default function SubscriptionSection() {
             </div>
           </div>
 
-          <div className="flex items-center gap-2 self-end md:self-center">
+          <div className="flex flex-wrap items-center gap-2 self-stretch sm:self-end md:self-center">
             {isPro ? (
               cancelAtPeriodEnd ? (
                 <Button
                   variant="outline"
                   size="sm"
-                  className="text-xs font-semibold"
+                  className="text-xs font-semibold whitespace-normal text-center h-auto py-2"
                   disabled={updatingRenewal}
                   onClick={() => void handleResumeRenewal()}
                 >
@@ -196,9 +206,9 @@ export default function SubscriptionSection() {
                 <Button
                   variant="outline"
                   size="sm"
-                  className="text-xs font-semibold"
+                  className="text-xs font-semibold whitespace-normal text-center h-auto py-2"
                   disabled={updatingRenewal}
-                  onClick={() => void handleCancelRenewal()}
+                  onClick={() => setConfirmCancelOpen(true)}
                 >
                   {updatingRenewal ? "Cancelling..." : "Cancel Renewal"}
                 </Button>
@@ -206,18 +216,20 @@ export default function SubscriptionSection() {
             ) : defaultProPlan ? (
               <Button
                 size="sm"
-                className="gap-1.5 font-bold text-xs bg-coral text-primary-foreground hover:bg-coral/90"
+                className="w-full sm:w-auto gap-1.5 font-bold text-xs bg-coral text-primary-foreground hover:bg-coral/90 whitespace-normal text-center h-auto py-2"
                 disabled={checkingOutPlanId === defaultProPlan.id}
                 onClick={() => void handleUpgrade(defaultProPlan)}
               >
                 {checkingOutPlanId === defaultProPlan.id ? (
-                  <Loader2 className="size-3.5 animate-spin" />
+                  <Loader2 className="size-3.5 shrink-0 animate-spin" />
                 ) : (
-                  <Zap className="size-3.5 fill-current" />
+                  <Zap className="size-3.5 shrink-0 fill-current" />
                 )}
-                {checkingOutPlanId === defaultProPlan.id
-                  ? "Opening Checkout..."
-                  : `Upgrade to ${defaultProPlan.name} (${formatPlanPrice(defaultProPlan)}${formatInterval(defaultProPlan.interval)})`}
+                <span>
+                  {checkingOutPlanId === defaultProPlan.id
+                    ? "Opening Checkout..."
+                    : `Upgrade to ${defaultProPlan.name} (${formatPlanPrice(defaultProPlan)}${formatInterval(defaultProPlan.interval)})`}
+                </span>
               </Button>
             ) : null}
           </div>
@@ -309,43 +321,63 @@ export default function SubscriptionSection() {
                 </ul>
 
                 <div className="mt-6 pt-4 border-t">
-                  {isCurrent ? (
+                  {isCurrent && isPro ? (
+                    <div className="space-y-2">
+                      <Button
+                        disabled
+                        variant="secondary"
+                        className="w-full text-xs font-bold text-teal"
+                      >
+                        ✓ Plan Active
+                      </Button>
+                      {cancelAtPeriodEnd ? (
+                        <Button
+                          variant="outline"
+                          className="w-full text-xs font-semibold whitespace-normal text-center h-auto py-2"
+                          disabled={updatingRenewal}
+                          onClick={() => void handleResumeRenewal()}
+                        >
+                          {updatingRenewal ? "Updating..." : "Resume Auto-Renewal"}
+                        </Button>
+                      ) : (
+                        <Button
+                          variant="ghost"
+                          className="w-full text-xs font-semibold text-muted-foreground hover:text-destructive whitespace-normal text-center h-auto py-2"
+                          disabled={updatingRenewal}
+                          onClick={() => setConfirmCancelOpen(true)}
+                        >
+                          {updatingRenewal ? "Cancelling..." : "Cancel Renewal"}
+                        </Button>
+                      )}
+                    </div>
+                  ) : isCurrent ? (
                     <Button
                       disabled
-                      variant={isFreePlan ? "outline" : "secondary"}
-                      className={cn("w-full text-xs font-bold", !isFreePlan && "text-teal")}
+                      variant="outline"
+                      className="w-full text-xs font-bold"
                     >
-                      {isFreePlan ? "Current Plan" : "✓ Plan Active"}
+                      Current Plan
                     </Button>
                   ) : isFreePlan ? (
-                    cancelAtPeriodEnd ? (
-                      <Button disabled variant="outline" className="w-full text-xs font-bold">
-                        Scheduled at Period End
-                      </Button>
-                    ) : (
-                      <Button
-                        variant="outline"
-                        className="w-full text-xs font-bold"
-                        disabled={updatingRenewal}
-                        onClick={() => void handleCancelRenewal()}
-                      >
-                        {updatingRenewal ? "Updating..." : "Cancel Renewal at Period End"}
-                      </Button>
-                    )
+                    <Button disabled variant="outline" className="w-full text-xs font-bold">
+                      {cancelAtPeriodEnd ? "Switches at Period End" : "Included with Pro"}
+                    </Button>
                   ) : (
                     <Button
-                      className="w-full text-xs font-bold gap-1.5 bg-coral text-primary-foreground hover:bg-coral/90"
+                      className="w-full text-xs font-bold gap-1.5 bg-coral text-primary-foreground hover:bg-coral/90 whitespace-normal text-center h-auto py-2.5"
                       disabled={isBusy}
                       onClick={() => void handleUpgrade(plan)}
                     >
                       {isBusy ? (
-                        <Loader2 className="size-4 animate-spin" />
+                        <Loader2 className="size-4 shrink-0 animate-spin" />
                       ) : (
-                        <Zap className="size-4 fill-current" />
+                        <Zap className="size-4 shrink-0 fill-current" />
                       )}
-                      {isBusy
-                        ? "Processing Checkout..."
-                        : `Upgrade to ${plan.name} (${formatPlanPrice(plan)}${formatInterval(plan.interval)})`}
+                      <span>
+                        {isBusy
+                          ? "Processing Checkout..."
+                          : `Upgrade to ${plan.name} (${formatPlanPrice(plan)}${formatInterval(plan.interval)})`}
+                      </span>
                     </Button>
                   )}
                 </div>
@@ -354,6 +386,37 @@ export default function SubscriptionSection() {
           })}
         </div>
       )}
+
+      <Dialog open={confirmCancelOpen} onOpenChange={setConfirmCancelOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Cancel subscription auto-renewal?</DialogTitle>
+            <DialogDescription>
+              You will keep full Pro Creator and Gemini AI access until{" "}
+              {formattedPeriodEnd || "the end of your current billing period"}, after which your
+              account will revert to the Free tier.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={updatingRenewal}
+              onClick={() => setConfirmCancelOpen(false)}
+            >
+              Keep Auto-Renewal
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={updatingRenewal}
+              onClick={() => void handleCancelRenewal()}
+            >
+              {updatingRenewal ? "Cancelling..." : "Confirm Cancellation"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

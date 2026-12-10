@@ -7,6 +7,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  AlertCircle,
   AtSign,
   BadgeCheck,
   Bookmark,
@@ -19,6 +20,7 @@ import {
   Loader2,
   Play,
   Plus,
+  RefreshCw,
   Send,
   Share2,
   Sparkles,
@@ -157,7 +159,8 @@ function PostPreviewCard({
             href={`${PUBLIC_MARKETPLACE_URL}/post/${post.id}`}
             target="_blank"
             rel="noreferrer"
-            title="Open on Kerala Creator Collab"
+            title="Open on Public Marketplace Feed"
+            aria-label="Open post on Public Marketplace Feed"
             className="grid size-7 place-items-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground"
           >
             <ExternalLink className="size-3.5" />
@@ -167,6 +170,7 @@ function PostPreviewCard({
               type="button"
               onClick={() => onDelete(post.id)}
               title="Delete post"
+              aria-label="Delete post"
               className="grid size-7 place-items-center rounded-lg text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
             >
               <Trash2 className="size-3.5" />
@@ -260,8 +264,12 @@ export function SocialFeedManager() {
   const [requests, setRequests] = useState<CollabInboxEntry[]>([]);
   const [savedPosts, setSavedPosts] = useState<SocialPostData[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [composerOpen, setComposerOpen] = useState(false);
   const [previewEntry, setPreviewEntry] = useState<CollabInboxEntry | null>(null);
+  const [deleteTargetId, setDeleteTargetId] = useState<string | null>(null);
+  const [deletingPost, setDeletingPost] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Composer state
   const [postType, setPostType] = useState<PostType>("REEL");
@@ -289,6 +297,7 @@ export function SocialFeedManager() {
 
   const loadAll = useCallback(async () => {
     setLoading(true);
+    setLoadError(null);
     try {
       const [myRes, reqRes, savedRes] = await Promise.all([
         socialFeedApi.listMyPosts(),
@@ -299,7 +308,9 @@ export function SocialFeedManager() {
       setRequests(reqRes.results || []);
       setSavedPosts(savedRes.results || []);
     } catch (err: any) {
-      toast.error(err?.response?.data?.detail || "Unable to load social feed right now.");
+      const msg = err?.response?.data?.detail || "Unable to load social feed right now.";
+      setLoadError(msg);
+      toast.error(msg);
     } finally {
       setLoading(false);
     }
@@ -421,7 +432,7 @@ export function SocialFeedManager() {
       });
       toast.success(
         isPublic
-          ? "Post published to Kerala Creator Collab Explore feed!"
+          ? "Post published to Public Marketplace Feed!"
           : "Post saved to your private workspace!",
       );
       setComposerOpen(false);
@@ -470,13 +481,18 @@ export function SocialFeedManager() {
     }
   };
 
-  const handleDelete = async (postId: string) => {
+  const handleConfirmDelete = async () => {
+    if (!deleteTargetId) return;
+    setDeletingPost(true);
     try {
-      await socialFeedApi.deletePost(postId);
+      await socialFeedApi.deletePost(deleteTargetId);
       toast.success("Post deleted.");
-      setPosts((prev) => prev.filter((p) => p.id !== postId));
+      setPosts((prev) => prev.filter((p) => p.id !== deleteTargetId));
+      setDeleteTargetId(null);
     } catch {
       toast.error("Could not delete post.");
+    } finally {
+      setDeletingPost(false);
     }
   };
 
@@ -534,6 +550,16 @@ export function SocialFeedManager() {
             <div key={i} className="h-72 animate-pulse rounded-2xl bg-muted" />
           ))}
         </div>
+      ) : loadError && posts.length === 0 && requests.length === 0 && savedPosts.length === 0 ? (
+        <div className="creator-card border-destructive/40 bg-destructive/5 p-5 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2 text-xs font-semibold text-destructive">
+            <AlertCircle className="size-4 shrink-0" />
+            <span>{loadError}</span>
+          </div>
+          <Button variant="outline" size="sm" onClick={() => void loadAll()} className="gap-1.5 text-xs">
+            <RefreshCw className="size-3.5" /> Retry
+          </Button>
+        </div>
       ) : subTab === "posts" ? (
         posts.length === 0 ? (
           <div className="rounded-2xl border border-dashed border-border p-10 text-center">
@@ -555,7 +581,7 @@ export function SocialFeedManager() {
               <PostPreviewCard
                 key={post.id}
                 post={post}
-                onDelete={(id) => void handleDelete(id)}
+                onDelete={(id) => setDeleteTargetId(id)}
                 onToggleSave={(id) => void handleToggleSave(id)}
               />
             ))}
@@ -755,16 +781,23 @@ export function SocialFeedManager() {
                   Supports MP4, MOV, WebM, M4V (<strong>unlimited size & duration</strong>) &
                   JPG/PNG/WebP (max 10 MB)
                 </div>
-                <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground hover:opacity-90">
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => fileInputRef.current?.click()}
+                  disabled={uploadProgress !== null}
+                  className="gap-1.5 text-xs font-semibold"
+                >
                   <ImagePlus className="size-3.5" /> Add Photo / Video
-                  <input
-                    type="file"
-                    multiple
-                    accept="image/jpeg,image/png,image/webp,video/mp4,video/quicktime,video/webm,.m4v"
-                    className="hidden"
-                    onChange={(e) => void handleFilesSelected(e.target.files)}
-                  />
-                </label>
+                </Button>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  multiple
+                  accept="image/jpeg,image/png,image/webp,video/mp4,video/quicktime,video/webm,.m4v"
+                  className="hidden"
+                  onChange={(e) => void handleFilesSelected(e.target.files)}
+                />
               </div>
 
               {uploadProgress !== null && (
@@ -798,6 +831,7 @@ export function SocialFeedManager() {
                       )}
                       <button
                         type="button"
+                        aria-label={`Remove slide ${idx + 1}`}
                         onClick={() =>
                           setUploadedSlides((prev) => prev.filter((_, i) => i !== idx))
                         }
@@ -917,6 +951,7 @@ export function SocialFeedManager() {
                       <span className="max-w-[140px] truncate">{lnk.label || lnk.url}</span>
                       <button
                         type="button"
+                        aria-label={`Remove ${lnk.platform} link`}
                         onClick={() => setExternalLinks((prev) => prev.filter((_, i) => i !== idx))}
                       >
                         <X className="size-3" />
@@ -953,6 +988,7 @@ export function SocialFeedManager() {
                       @{c.handle || c.display_name}
                       <button
                         type="button"
+                        aria-label={`Remove collaborator ${c.handle || c.display_name}`}
                         onClick={() =>
                           setSelectedCollabs((prev) =>
                             prev.filter((item) => item.user_id !== c.user_id),
@@ -988,7 +1024,7 @@ export function SocialFeedManager() {
               <div>
                 <p className="text-xs font-semibold">Publish to Public Explore Feed</p>
                 <p className="text-[11px] text-muted-foreground">
-                  Show this post & accepted collabs on Kerala Creator Collab (Port 8082)
+                  Show this post & accepted collabs on Public Marketplace Feed
                 </p>
               </div>
               <Switch checked={isPublic} onCheckedChange={setIsPublic} />
@@ -1012,6 +1048,36 @@ export function SocialFeedManager() {
                   <Send className="size-4" /> Publish Post
                 </>
               )}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={Boolean(deleteTargetId)} onOpenChange={(o) => !o && setDeleteTargetId(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Delete feed post?</DialogTitle>
+            <DialogDescription>
+              This showcase post will be permanently removed from your profile and the Public
+              Marketplace Feed.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={deletingPost}
+              onClick={() => setDeleteTargetId(null)}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={deletingPost}
+              onClick={() => void handleConfirmDelete()}
+            >
+              {deletingPost ? "Deleting..." : "Delete Post"}
             </Button>
           </DialogFooter>
         </DialogContent>

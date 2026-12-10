@@ -4,6 +4,7 @@ import {
   Area,
   AreaChart,
   CartesianGrid,
+  Legend,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -87,17 +88,23 @@ export default function AnalyticsSection() {
   const activeCollabs = liveAnalytics?.active_collabs ?? 0;
 
   const statMetrics = [
-    ["Profile views", profileViewsCount.toLocaleString(), "Live total"],
-    [
-      "Website visitors",
-      websiteVisitorsCount.toLocaleString(),
-      website?.is_published ? "Published" : "Draft",
-    ],
-    ["Portfolio views", portfolioViewsCount.toLocaleString(), `${portfolio.length} items`],
-    ["Active Inquiries", totalInquiries.toLocaleString(), `${newInquiries} new`],
-    ["In Negotiation", negotiatingInquiries.toLocaleString(), "In discussion"],
-    ["Accepted Deals", acceptedInquiries.toLocaleString(), `${activeCollabs} active`],
+    { label: "Profile views", value: profileViewsCount.toLocaleString(), badge: "Live total", positive: profileViewsCount > 0 },
+    {
+      label: "Website visitors",
+      value: websiteVisitorsCount.toLocaleString(),
+      badge: website?.is_published ? "Published" : "Draft",
+      positive: Boolean(website?.is_published),
+    },
+    { label: "Portfolio views", value: portfolioViewsCount.toLocaleString(), badge: `${portfolio.length} items`, positive: portfolioViewsCount > 0 },
+    { label: "Active Inquiries", value: totalInquiries.toLocaleString(), badge: `${newInquiries} new`, positive: newInquiries > 0 },
+    { label: "In Negotiation", value: negotiatingInquiries.toLocaleString(), badge: "In discussion", positive: negotiatingInquiries > 0 },
+    { label: "Accepted Deals", value: acceptedInquiries.toLocaleString(), badge: `${activeCollabs} active`, positive: activeCollabs > 0 },
   ];
+
+  const hasChartActivity = chartData.some(
+    (point: { views?: number; visitors?: number }) =>
+      (point.views ?? 0) > 0 || (point.visitors ?? 0) > 0,
+  );
 
   const topPortfolioRows: string[][] =
     liveAnalytics?.top_portfolio && liveAnalytics.top_portfolio.length > 0
@@ -157,13 +164,13 @@ export default function AnalyticsSection() {
               <Skeleton key={idx} className="h-24 rounded-xl" />
             ))
           : statMetrics.map((x) => (
-              <div key={x[0]} className="creator-card creator-card-hover p-4">
-                <p className="text-xs font-bold text-muted-foreground">{x[0]}</p>
-                <div className="mt-3 flex items-end justify-between">
-                  <strong className="text-2xl">{x[1]}</strong>
-                  <Badge tone="teal">
-                    <TrendingUp className="size-3" />
-                    {x[2]}
+              <div key={x.label} className="creator-card creator-card-hover p-4">
+                <p className="text-xs font-bold text-muted-foreground">{x.label}</p>
+                <div className="mt-3 flex items-end justify-between gap-2">
+                  <strong className="text-2xl">{x.value}</strong>
+                  <Badge tone={x.positive ? "teal" : "neutral"}>
+                    {x.positive && <TrendingUp className="size-3" />}
+                    {x.badge}
                   </Badge>
                 </div>
               </div>
@@ -171,50 +178,74 @@ export default function AnalyticsSection() {
       </div>
       <div className="creator-card mt-6 p-5 sm:p-6">
         <SectionHead eyebrow="LAST 7 DAYS" title="Attention over time" />
-        <div className="h-[320px]">
-          <ResponsiveContainer width="100%" height="100%">
-            <AreaChart data={chartData}>
-              <defs>
-                <linearGradient id="areaFill" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="var(--coral)" stopOpacity={0.35} />
-                  <stop offset="100%" stopColor="var(--coral)" stopOpacity={0} />
-                </linearGradient>
-              </defs>
-              <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--border)" />
-              <XAxis dataKey="day" tickLine={false} axisLine={false} fontSize={10} />
-              <YAxis tickLine={false} axisLine={false} fontSize={10} />
-              <Tooltip
-                contentStyle={{
-                  borderRadius: 10,
-                  borderColor: "var(--border)",
-                  backgroundColor: "var(--card)",
-                  color: "var(--foreground)",
-                }}
-              />
-              <Area
-                type="monotone"
-                dataKey="views"
-                name="Portfolio Views"
-                stroke="var(--coral)"
-                strokeWidth={3}
-                fill="url(#areaFill)"
-              />
-              <Area
-                type="monotone"
-                dataKey="visitors"
-                name="Inquiries"
-                stroke="var(--teal)"
-                strokeWidth={2}
-                fill="transparent"
-              />
-            </AreaChart>
-          </ResponsiveContainer>
-        </div>
+        {loadingAnalytics && !liveAnalytics ? (
+          <Skeleton className="h-[320px] w-full rounded-xl" />
+        ) : (
+          <div
+            className="relative h-[320px]"
+            role="img"
+            aria-label="Attention over time area chart showing portfolio views and inquiries for the last 7 days"
+          >
+            {!hasChartActivity && (
+              <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center">
+                <span className="rounded-full border bg-card/95 px-4 py-1.5 text-xs font-semibold text-muted-foreground shadow-xs">
+                  No view or inquiry activity recorded in the last 7 days
+                </span>
+              </div>
+            )}
+            <ResponsiveContainer width="100%" height="100%">
+              <AreaChart data={chartData}>
+                <defs>
+                  <linearGradient id="areaFill" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="var(--coral)" stopOpacity={0.35} />
+                    <stop offset="100%" stopColor="var(--coral)" stopOpacity={0} />
+                  </linearGradient>
+                </defs>
+                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--border)" />
+                <XAxis dataKey="day" tickLine={false} axisLine={false} fontSize={10} />
+                <YAxis tickLine={false} axisLine={false} fontSize={10} />
+                <Tooltip
+                  contentStyle={{
+                    borderRadius: 10,
+                    borderColor: "var(--border)",
+                    backgroundColor: "var(--card)",
+                    color: "var(--foreground)",
+                  }}
+                />
+                <Legend wrapperStyle={{ fontSize: 12 }} />
+                <Area
+                  type="monotone"
+                  dataKey="views"
+                  name="Portfolio Views"
+                  stroke="var(--coral)"
+                  strokeWidth={3}
+                  fill="url(#areaFill)"
+                />
+                <Area
+                  type="monotone"
+                  dataKey="visitors"
+                  name="Inquiries"
+                  stroke="var(--teal)"
+                  strokeWidth={2}
+                  fill="transparent"
+                />
+              </AreaChart>
+            </ResponsiveContainer>
+          </div>
+        )}
       </div>
       <div className="mt-6 grid gap-6 lg:grid-cols-3">
-        <Ranking title="Top Portfolio Content" rows={topPortfolioRows} />
-        <Ranking title="Top Traffic Sources" rows={topTrafficRows} />
-        <Ranking title="Most Viewed Services" rows={topServicesRows} />
+        {loadingAnalytics && !liveAnalytics ? (
+          Array.from({ length: 3 }).map((_, idx) => (
+            <Skeleton key={idx} className="h-52 rounded-2xl" />
+          ))
+        ) : (
+          <>
+            <Ranking title="Top Portfolio Content" rows={topPortfolioRows} />
+            <Ranking title="Top Traffic Sources" rows={topTrafficRows} />
+            <Ranking title="Most Viewed Services" rows={topServicesRows} />
+          </>
+        )}
       </div>
     </div>
   );

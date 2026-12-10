@@ -130,17 +130,32 @@ export interface CreatorProfileContextType {
   loading: boolean;
   error: string | null;
   website: CreatorWebsiteData | null;
+  websiteLoading: boolean;
+  websiteError: string | null;
   socialAccounts: SocialAccountItem[];
+  socialLoading: boolean;
+  socialError: string | null;
   notifications: CreatorNotificationItem[];
+  notificationsLoading: boolean;
+  notificationsError: string | null;
   portfolio: WorkspacePortfolioItem[];
+  portfolioLoading: boolean;
+  portfolioError: string | null;
   services: WorkspaceServiceItem[];
+  servicesLoading: boolean;
+  servicesError: string | null;
   opportunities: WorkspaceOpportunityItem[];
+  opportunitiesLoading: boolean;
+  opportunitiesError: string | null;
   inquiries: WorkspaceInquiryItem[];
+  inquiriesLoading: boolean;
+  inquiriesError: string | null;
   refreshProfile: () => Promise<void>;
   refreshWebsite: () => Promise<void>;
   refreshSocialAccounts: () => Promise<void>;
   refreshNotifications: () => Promise<void>;
   markNotificationRead: (id: string) => Promise<void>;
+  markAllNotificationsRead: () => Promise<void>;
   refreshPortfolio: () => Promise<void>;
   refreshServices: () => Promise<void>;
   refreshOpportunities: (params?: Record<string, string | number>) => Promise<void>;
@@ -197,8 +212,24 @@ export function CreatorProfileProvider({ children }: { children: ReactNode }) {
   const [inquiries, setInquiries] = useState<WorkspaceInquiryItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [websiteLoading, setWebsiteLoading] = useState(true);
+  const [websiteError, setWebsiteError] = useState<string | null>(null);
+  const [socialLoading, setSocialLoading] = useState(true);
+  const [socialError, setSocialError] = useState<string | null>(null);
+  const [notificationsLoading, setNotificationsLoading] = useState(true);
+  const [notificationsError, setNotificationsError] = useState<string | null>(null);
+  const [portfolioLoading, setPortfolioLoading] = useState(true);
+  const [portfolioError, setPortfolioError] = useState<string | null>(null);
+  const [servicesLoading, setServicesLoading] = useState(true);
+  const [servicesError, setServicesError] = useState<string | null>(null);
+  const [opportunitiesLoading, setOpportunitiesLoading] = useState(true);
+  const [opportunitiesError, setOpportunitiesError] = useState<string | null>(null);
+  const [inquiriesLoading, setInquiriesLoading] = useState(true);
+  const [inquiriesError, setInquiriesError] = useState<string | null>(null);
 
   const fetchWebsite = useCallback(async () => {
+    setWebsiteLoading(true);
+    setWebsiteError(null);
     try {
       const siteData = await creatorApi.getWebsite();
       setWebsite(siteData);
@@ -213,21 +244,29 @@ export function CreatorProfileProvider({ children }: { children: ReactNode }) {
         websiteStatus: nextStatus,
         ...(siteData.full_url ? { websiteUrl: siteData.full_url } : {}),
       }));
-    } catch {
-      // Website endpoint may fail independently; keep existing state
+    } catch (err: any) {
+      setWebsiteError(err?.response?.data?.detail || "Could not load website details.");
+    } finally {
+      setWebsiteLoading(false);
     }
   }, []);
 
   const fetchSocialAccounts = useCallback(async () => {
+    setSocialLoading(true);
+    setSocialError(null);
     try {
       const accs = await creatorApi.getSocialAccounts();
       setSocialAccounts(Array.isArray(accs) ? accs : []);
-    } catch {
-      setSocialAccounts([]);
+    } catch (err: any) {
+      setSocialError(err?.response?.data?.detail || "Could not load social accounts.");
+    } finally {
+      setSocialLoading(false);
     }
   }, []);
 
   const fetchNotifications = useCallback(async () => {
+    setNotificationsLoading(true);
+    setNotificationsError(null);
     try {
       const res: any = await creatorApi.getNotifications();
       const arr = Array.isArray(res) ? res : res?.results || [];
@@ -240,8 +279,10 @@ export function CreatorProfileProvider({ children }: { children: ReactNode }) {
           unread: !n.is_read,
         })),
       );
-    } catch {
-      setNotifications([]);
+    } catch (err: any) {
+      setNotificationsError(err?.response?.data?.detail || "Could not load notifications.");
+    } finally {
+      setNotificationsLoading(false);
     }
   }, []);
 
@@ -251,6 +292,17 @@ export function CreatorProfileProvider({ children }: { children: ReactNode }) {
       await creatorApi.markNotificationRead(id);
     } catch {
       // Optimistic state kept
+    }
+  }, []);
+
+  const markAllNotificationsRead = useCallback(async () => {
+    let unreadIds: string[] = [];
+    setNotifications((prev) => {
+      unreadIds = prev.filter((n) => n.unread).map((n) => n.id);
+      return prev.map((n) => ({ ...n, unread: false }));
+    });
+    if (unreadIds.length > 0) {
+      await Promise.allSettled(unreadIds.map((id) => creatorApi.markNotificationRead(id)));
     }
   }, []);
 
@@ -352,6 +404,8 @@ export function CreatorProfileProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const fetchPortfolio = useCallback(async () => {
+    setPortfolioLoading(true);
+    setPortfolioError(null);
     try {
       const data = await creatorApi.getPortfolio();
       const rawList = Array.isArray(data) ? data : data?.results || [];
@@ -384,12 +438,16 @@ export function CreatorProfileProvider({ children }: { children: ReactNode }) {
         description: item.description || "",
       }));
       setPortfolio(mapped);
-    } catch {
-      setPortfolio([]);
+    } catch (err: any) {
+      setPortfolioError(err?.response?.data?.detail || "Could not load portfolio items.");
+    } finally {
+      setPortfolioLoading(false);
     }
   }, []);
 
   const fetchServices = useCallback(async () => {
+    setServicesLoading(true);
+    setServicesError(null);
     try {
       const data = await creatorApi.getServices();
       const rawList = Array.isArray(data) ? data : data?.results || [];
@@ -415,12 +473,16 @@ export function CreatorProfileProvider({ children }: { children: ReactNode }) {
         };
       });
       setServices(mapped);
-    } catch {
-      setServices([]);
+    } catch (err: any) {
+      setServicesError(err?.response?.data?.detail || "Could not load services.");
+    } finally {
+      setServicesLoading(false);
     }
   }, []);
 
   const fetchOpportunities = useCallback(async (params?: Record<string, string | number>) => {
+    setOpportunitiesLoading(true);
+    setOpportunitiesError(null);
     try {
       const data = await creatorApi.getOpportunities(params);
       const rawList = Array.isArray(data) ? data : data?.results || [];
@@ -475,12 +537,16 @@ export function CreatorProfileProvider({ children }: { children: ReactNode }) {
         };
       });
       setOpportunities(mapped);
-    } catch {
-      setOpportunities([]);
+    } catch (err: any) {
+      setOpportunitiesError(err?.response?.data?.detail || "Could not load opportunities.");
+    } finally {
+      setOpportunitiesLoading(false);
     }
   }, []);
 
   const fetchInquiries = useCallback(async () => {
+    setInquiriesLoading(true);
+    setInquiriesError(null);
     try {
       const data = await creatorApi.getInquiries();
       const rawList = Array.isArray(data) ? data : data?.results || [];
@@ -526,8 +592,10 @@ export function CreatorProfileProvider({ children }: { children: ReactNode }) {
         };
       });
       setInquiries(mapped);
-    } catch {
-      setInquiries([]);
+    } catch (err: any) {
+      setInquiriesError(err?.response?.data?.detail || "Could not load inquiries.");
+    } finally {
+      setInquiriesLoading(false);
     }
   }, []);
 
@@ -545,6 +613,13 @@ export function CreatorProfileProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!authService.isAuthenticated()) {
       setLoading(false);
+      setWebsiteLoading(false);
+      setSocialLoading(false);
+      setNotificationsLoading(false);
+      setPortfolioLoading(false);
+      setServicesLoading(false);
+      setOpportunitiesLoading(false);
+      setInquiriesLoading(false);
       return;
     }
     void fetchProfile();
@@ -577,17 +652,32 @@ export function CreatorProfileProvider({ children }: { children: ReactNode }) {
         loading,
         error,
         website,
+        websiteLoading,
+        websiteError,
         socialAccounts,
+        socialLoading,
+        socialError,
         notifications,
+        notificationsLoading,
+        notificationsError,
         portfolio,
+        portfolioLoading,
+        portfolioError,
         services,
+        servicesLoading,
+        servicesError,
         opportunities,
+        opportunitiesLoading,
+        opportunitiesError,
         inquiries,
+        inquiriesLoading,
+        inquiriesError,
         refreshProfile: fetchProfile,
         refreshWebsite: fetchWebsite,
         refreshSocialAccounts: fetchSocialAccounts,
         refreshNotifications: fetchNotifications,
         markNotificationRead,
+        markAllNotificationsRead,
         refreshPortfolio: fetchPortfolio,
         refreshServices: fetchServices,
         refreshOpportunities: fetchOpportunities,
@@ -609,17 +699,32 @@ export function useCurrentCreator(): CreatorProfileContextType {
       loading: false,
       error: null,
       website: null,
+      websiteLoading: false,
+      websiteError: null,
       socialAccounts: [],
+      socialLoading: false,
+      socialError: null,
       notifications: [],
+      notificationsLoading: false,
+      notificationsError: null,
       portfolio: [],
+      portfolioLoading: false,
+      portfolioError: null,
       services: [],
+      servicesLoading: false,
+      servicesError: null,
       opportunities: [],
+      opportunitiesLoading: false,
+      opportunitiesError: null,
       inquiries: [],
+      inquiriesLoading: false,
+      inquiriesError: null,
       refreshProfile: async () => {},
       refreshWebsite: async () => {},
       refreshSocialAccounts: async () => {},
       refreshNotifications: async () => {},
       markNotificationRead: async () => {},
+      markAllNotificationsRead: async () => {},
       refreshPortfolio: async () => {},
       refreshServices: async () => {},
       refreshOpportunities: async () => {},

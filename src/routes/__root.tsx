@@ -11,6 +11,8 @@ import {
 } from "@tanstack/react-router";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import type { ErrorComponentProps } from "@tanstack/react-router";
+import { Loader2 } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { Toaster } from "@/components/ui/sonner";
 import { authService } from "@/lib/auth-service";
 
@@ -25,13 +27,19 @@ function NotFoundComponent() {
         <p className="mt-2 text-sm text-muted-foreground">
           The page you're looking for doesn't exist or has been moved.
         </p>
-        <div className="mt-6">
-          <Link
-            to="/"
-            className="inline-flex items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
+        <div className="mt-6 flex flex-wrap justify-center gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => {
+              if (typeof window !== "undefined") window.history.back();
+            }}
           >
-            Go home
-          </Link>
+            Go back
+          </Button>
+          <Button asChild>
+            <Link to="/">Go home</Link>
+          </Button>
         </div>
       </div>
     </div>
@@ -60,7 +68,13 @@ function ErrorComponent({ error, reset }: ErrorComponentProps) {
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-background px-4">
-      <div className="max-w-md text-center">
+      <div
+        className="max-w-md text-center"
+        role={isDynamicImportError ? "status" : "alert"}
+      >
+        {isDynamicImportError && (
+          <Loader2 className="mx-auto mb-3 size-8 animate-spin text-coral" />
+        )}
         <h1 className="text-xl font-semibold tracking-tight text-foreground">
           {isDynamicImportError ? "Updating application..." : "This page didn't load"}
         </h1>
@@ -70,7 +84,8 @@ function ErrorComponent({ error, reset }: ErrorComponentProps) {
             : "Something went wrong on our end. You can try refreshing or head back home."}
         </p>
         <div className="mt-6 flex flex-wrap justify-center gap-2">
-          <button
+          <Button
+            type="button"
             onClick={() => {
               if (isDynamicImportError && typeof window !== "undefined") {
                 window.location.reload();
@@ -79,16 +94,12 @@ function ErrorComponent({ error, reset }: ErrorComponentProps) {
                 reset();
               }
             }}
-            className="inline-flex items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
           >
             {isDynamicImportError ? "Reload page" : "Try again"}
-          </button>
-          <a
-            href="/"
-            className="inline-flex items-center justify-center rounded-md border border-input bg-background px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-accent"
-          >
-            Go home
-          </a>
+          </Button>
+          <Button variant="outline" asChild>
+            <a href="/">Go home</a>
+          </Button>
         </div>
       </div>
     </div>
@@ -196,7 +207,8 @@ function RootComponent() {
   const { queryClient } = Route.useRouteContext();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const navigate = useNavigate();
-  const isPublic = PUBLIC_PATHS.some((p) => pathname.startsWith(p));
+  const normalizedPath = pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
+  const isPublic = PUBLIC_PATHS.includes(normalizedPath);
   const { status, errorMessage, retry } = useCreatorGuard(isPublic);
 
   useEffect(() => {
@@ -227,28 +239,27 @@ function RootComponent() {
   if (status === "error") {
     return (
       <div className="grid min-h-screen place-items-center bg-background px-4">
-        <div className="max-w-md rounded-xl border bg-card p-6 text-center shadow-sm space-y-4">
+        <div
+          role="alert"
+          className="max-w-md rounded-xl border bg-card p-6 text-center shadow-sm space-y-4"
+        >
           <h1 className="font-display text-2xl">Session check failed</h1>
           <p className="text-sm text-muted-foreground">{errorMessage}</p>
           <div className="flex justify-center gap-2">
-            <button
-              type="button"
-              onClick={() => void retry()}
-              className="inline-flex items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
-            >
+            <Button type="button" onClick={() => void retry()}>
               Retry
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
+              variant="outline"
               onClick={() => {
                 void authService.logout().finally(() => {
                   void navigate({ to: "/login", replace: true });
                 });
               }}
-              className="inline-flex items-center justify-center rounded-md border border-input bg-background px-4 py-2 text-sm font-medium text-foreground hover:bg-accent"
             >
               Sign in again
-            </button>
+            </Button>
           </div>
         </div>
       </div>
@@ -257,7 +268,7 @@ function RootComponent() {
 
   if (status !== "authed") {
     return (
-      <div className="grid min-h-screen place-items-center bg-background">
+      <div className="grid min-h-screen place-items-center bg-background" role="status">
         <span
           className="size-8 animate-spin rounded-full border-2 border-coral border-t-transparent"
           aria-label="Authenticating creator..."

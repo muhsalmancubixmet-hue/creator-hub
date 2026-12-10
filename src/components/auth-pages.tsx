@@ -100,12 +100,32 @@ function getSafeRedirectPath(): string {
   return raw;
 }
 
+function FormErrorBanner({ message }: { message: string | null }) {
+  if (!message) return null;
+  return (
+    <div
+      role="alert"
+      className="flex items-start gap-2 rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-xs font-medium text-destructive"
+    >
+      <AlertCircle className="mt-0.5 size-4 shrink-0" />
+      <span>{message}</span>
+    </div>
+  );
+}
+
 export function LoginPage() {
   const navigate = useNavigate();
   const businessHubUrl = getBusinessUrl();
   const [loading, setLoading] = useState(false);
+  const [resendingMfa, setResendingMfa] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [portalMismatch, setPortalMismatch] = useState<string | null>(null);
+  const [loginError, setLoginError] = useState<string | null>(null);
+  const [mfaError, setMfaError] = useState<string | null>(null);
+  const [lastCredentials, setLastCredentials] = useState<{
+    email: string;
+    password: string;
+  } | null>(null);
   const [mfaChallenge, setMfaChallenge] = useState<{
     mfaToken: string;
     detail: string;
@@ -120,20 +140,25 @@ export function LoginPage() {
     const password = String(f.get("password") || "");
 
     if (!email.includes("@") || !password) {
-      toast.error("Please enter both email and password.");
+      const msg = "Please enter both email and password.";
+      setLoginError(msg);
+      toast.error(msg);
       return;
     }
 
     setPortalMismatch(null);
+    setLoginError(null);
     setLoading(true);
     try {
       const result = await authService.login({ email, password });
       if (result.mfaRequired) {
+        setLastCredentials({ email, password });
         setMfaChallenge({
           mfaToken: result.mfaToken,
           detail: result.detail,
           email,
         });
+        setMfaError(null);
         setOtpCode("");
         toast.info(result.detail);
         return;
@@ -147,10 +172,36 @@ export function LoginPage() {
         parsed.detail.toLowerCase().includes("registered as a business account")
       ) {
         setPortalMismatch(parsed.detail);
+      } else {
+        setLoginError(parsed.detail);
       }
       toast.error(parsed.detail);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleResendMfa = async () => {
+    if (!lastCredentials) return;
+    setResendingMfa(true);
+    setMfaError(null);
+    try {
+      const result = await authService.login(lastCredentials);
+      if (result.mfaRequired) {
+        setMfaChallenge({
+          mfaToken: result.mfaToken,
+          detail: result.detail,
+          email: lastCredentials.email,
+        });
+        setOtpCode("");
+        toast.success("A new verification code has been sent to your email.");
+      }
+    } catch (err: any) {
+      const parsed = extractAuthError(err, "Unable to resend verification code.");
+      setMfaError(parsed.detail);
+      toast.error(parsed.detail);
+    } finally {
+      setResendingMfa(false);
     }
   };
 
@@ -159,10 +210,13 @@ export function LoginPage() {
     if (!mfaChallenge) return;
     const cleanCode = otpCode.trim();
     if (cleanCode.length < 6) {
-      toast.error("Please enter the 6-digit verification code sent to your email.");
+      const msg = "Please enter the 6-digit verification code sent to your email.";
+      setMfaError(msg);
+      toast.error(msg);
       return;
     }
 
+    setMfaError(null);
     setLoading(true);
     try {
       await authService.verifyMfa(mfaChallenge.mfaToken, cleanCode);
@@ -170,6 +224,7 @@ export function LoginPage() {
       void navigate({ to: getSafeRedirectPath() as any, replace: true });
     } catch (err: any) {
       const parsed = extractAuthError(err, "Invalid or expired verification code.");
+      setMfaError(parsed.detail);
       toast.error(parsed.detail);
     } finally {
       setLoading(false);
@@ -187,6 +242,7 @@ export function LoginPage() {
             <KeyRound className="size-4 shrink-0 text-coral mt-0.5" />
             <span>{mfaChallenge.detail}</span>
           </div>
+          <FormErrorBanner message={mfaError} />
           <label className="grid gap-2 text-xs font-bold">
             Verification Code
             <Input
@@ -194,10 +250,10 @@ export function LoginPage() {
               type="text"
               inputMode="numeric"
               autoComplete="one-time-code"
-              maxLength={12}
+              maxLength={6}
               placeholder="6-digit code"
               value={otpCode}
-              onChange={(e) => setOtpCode(e.target.value)}
+              onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, ""))}
               required
               autoFocus
             />
@@ -205,17 +261,31 @@ export function LoginPage() {
           <Button
             type="submit"
             className="w-full bg-coral font-bold text-primary-foreground hover:bg-coral/90"
-            disabled={loading}
+            disabled={loading || resendingMfa}
           >
+            {loading && <Loader2 className="size-4 animate-spin" />}
             {loading ? "Verifying..." : "Verify & Sign in"}
           </Button>
+          {lastCredentials && (
+            <Button
+              type="button"
+              variant="outline"
+              className="w-full text-xs"
+              disabled={loading || resendingMfa}
+              onClick={() => void handleResendMfa()}
+            >
+              {resendingMfa && <Loader2 className="size-3.5 animate-spin" />}
+              {resendingMfa ? "Sending new code..." : "Resend code"}
+            </Button>
+          )}
           <Button
             type="button"
             variant="ghost"
             className="w-full text-xs"
-            disabled={loading}
+            disabled={loading || resendingMfa}
             onClick={() => {
               setMfaChallenge(null);
+              setMfaError(null);
               setOtpCode("");
             }}
           >
@@ -230,7 +300,10 @@ export function LoginPage() {
     <Shell title="Welcome back" sub="Sign in to your creator workspace.">
       <form className="grid gap-4" onSubmit={handleLogin}>
         {portalMismatch && (
-          <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3.5 text-xs space-y-2.5">
+          <div
+            role="alert"
+            className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3.5 text-xs space-y-2.5"
+          >
             <div className="flex items-start gap-2 text-foreground">
               <AlertCircle className="size-4 shrink-0 text-amber-600 mt-0.5" />
               <p className="leading-relaxed">{portalMismatch}</p>
@@ -240,9 +313,17 @@ export function LoginPage() {
             </Button>
           </div>
         )}
+        <FormErrorBanner message={loginError} />
         <label className="grid gap-2 text-xs font-bold">
           Email
-          <Input name="email" type="email" placeholder="you@example.com" required autoFocus />
+          <Input
+            name="email"
+            type="email"
+            autoComplete="email"
+            placeholder="you@example.com"
+            required
+            autoFocus
+          />
         </label>
         <div className="grid gap-2 text-xs font-bold">
           <div className="flex items-center justify-between">
@@ -256,6 +337,7 @@ export function LoginPage() {
               id="creator-login-password"
               name="password"
               type={showPassword ? "text" : "password"}
+              autoComplete="current-password"
               placeholder="••••••••"
               required
               className="pr-10"
@@ -275,6 +357,7 @@ export function LoginPage() {
           className="w-full bg-coral font-bold text-primary-foreground hover:bg-coral/90"
           disabled={loading}
         >
+          {loading && <Loader2 className="size-4 animate-spin" />}
           {loading ? "Signing in..." : "Sign in"}
         </Button>
       </form>
@@ -296,8 +379,39 @@ export function LoginPage() {
 
 export function SignupPage() {
   const navigate = useNavigate();
-  const [sent, setSent] = useState<string | null>(null);
+  const businessHubUrl = getBusinessUrl();
+  const [sent, setSent] = useState<{ email: string; username: string } | null>(null);
   const [loading, setLoading] = useState(false);
+  const [resending, setResending] = useState(false);
+  const [signupError, setSignupError] = useState<string | null>(null);
+
+  const parseSignupError = (err: any): string => {
+    let errorMsg = "Registration failed. Please try again.";
+    if (err.code === "ECONNABORTED" || err.message?.includes("timeout")) {
+      errorMsg = "Request timed out. The server took too long to respond. Please try again.";
+    } else if (err.response?.data) {
+      const data = err.response.data;
+      if (typeof data.detail === "string") {
+        errorMsg = data.detail;
+      } else if (Array.isArray(data.email) && data.email.length > 0) {
+        errorMsg = data.email[0];
+      } else if (Array.isArray(data.username) && data.username.length > 0) {
+        errorMsg = data.username[0];
+      } else if (Array.isArray(data.non_field_errors) && data.non_field_errors.length > 0) {
+        errorMsg = data.non_field_errors[0];
+      } else if (typeof data === "object") {
+        const firstVal = Object.values(data)[0];
+        errorMsg = Array.isArray(firstVal)
+          ? String(firstVal[0])
+          : typeof firstVal === "string"
+            ? firstVal
+            : "Please check your registration details.";
+      }
+    } else if (err.message) {
+      errorMsg = err.message;
+    }
+    return errorMsg;
+  };
 
   const handleSignup = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -308,46 +422,43 @@ export function SignupPage() {
       .replace(/^@/, "");
 
     if (!email.includes("@") || !username) {
-      toast.error("Please enter both email and username.");
+      const msg = "Please enter both email and username.";
+      setSignupError(msg);
+      toast.error(msg);
       return;
     }
 
+    setSignupError(null);
     setLoading(true);
     try {
       await creatorApi.registerCreator({
         email,
         username,
       });
-      setSent(email);
+      setSent({ email, username });
       toast.success("Account created! Magic login link sent to your email.");
     } catch (err: any) {
-      let errorMsg = "Registration failed. Please try again.";
-      if (err.code === "ECONNABORTED" || err.message?.includes("timeout")) {
-        errorMsg = "Request timed out. The server took too long to respond. Please try again.";
-      } else if (err.response?.data) {
-        const data = err.response.data;
-        if (typeof data.detail === "string") {
-          errorMsg = data.detail;
-        } else if (Array.isArray(data.email) && data.email.length > 0) {
-          errorMsg = data.email[0];
-        } else if (Array.isArray(data.username) && data.username.length > 0) {
-          errorMsg = data.username[0];
-        } else if (Array.isArray(data.non_field_errors) && data.non_field_errors.length > 0) {
-          errorMsg = data.non_field_errors[0];
-        } else if (typeof data === "object") {
-          const firstVal = Object.values(data)[0];
-          errorMsg = Array.isArray(firstVal)
-            ? String(firstVal[0])
-            : typeof firstVal === "string"
-              ? firstVal
-              : "Please check your registration details.";
-        }
-      } else if (err.message) {
-        errorMsg = err.message;
-      }
+      const errorMsg = parseSignupError(err);
+      setSignupError(errorMsg);
       toast.error(errorMsg);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleResendMagicLink = async () => {
+    if (!sent) return;
+    setResending(true);
+    try {
+      await creatorApi.registerCreator({
+        email: sent.email,
+        username: sent.username,
+      });
+      toast.success(`Magic login link resent to ${sent.email}.`);
+    } catch (err: any) {
+      toast.error(parseSignupError(err));
+    } finally {
+      setResending(false);
     }
   };
 
@@ -356,45 +467,78 @@ export function SignupPage() {
       title={sent ? "Check your inbox" : "Join as a creator"}
       sub={
         sent
-          ? `We dispatched a magic login link to ${sent}.`
+          ? `We dispatched a magic login link to ${sent.email}.`
           : "Enter your email and username to create your creator workspace."
       }
     >
       {sent ? (
-        <div className="creator-card space-y-4 p-5 text-center">
+        <div className="creator-card space-y-4 p-5 text-center" role="status">
           <span className="mx-auto grid size-14 place-items-center rounded-full bg-teal-soft text-teal">
             <CheckCircle2 className="size-8" />
           </span>
           <p className="text-base font-bold">Magic Link Dispatched</p>
           <p className="text-xs leading-relaxed text-muted-foreground">
-            We sent a welcome email to <strong className="text-foreground">{sent}</strong> with your
-            one-click dashboard login button and credentials.
+            We sent a welcome email to <strong className="text-foreground">{sent.email}</strong>{" "}
+            with your one-click dashboard login button and credentials.
           </p>
           <p className="text-[11px] text-muted-foreground/80">
             Click <strong>Log In to Dashboard</strong> in your email to sign in instantly.
           </p>
-          <Button
-            className="w-full bg-coral text-primary-foreground hover:bg-coral/90"
-            onClick={() => void navigate({ to: "/login" })}
-          >
-            Back to Sign In
-          </Button>
+          <div className="grid gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              className="w-full"
+              disabled={resending}
+              onClick={() => void handleResendMagicLink()}
+            >
+              {resending && <Loader2 className="size-4 animate-spin" />}
+              {resending ? "Resending..." : "Resend magic link"}
+            </Button>
+            <Button
+              className="w-full bg-coral text-primary-foreground hover:bg-coral/90"
+              onClick={() => void navigate({ to: "/login" })}
+            >
+              Back to Sign In
+            </Button>
+          </div>
         </div>
       ) : (
         <form className="grid gap-4" onSubmit={handleSignup}>
+          <FormErrorBanner message={signupError} />
           <label className="grid gap-2 text-xs font-bold">
             Username
-            <Input name="username" placeholder="e.g. mayasharma" required autoFocus />
+            <div className="flex items-center rounded-md border border-input bg-background px-3 focus-within:ring-1 focus-within:ring-ring">
+              <span className="select-none text-sm font-semibold text-muted-foreground">@</span>
+              <input
+                name="username"
+                autoComplete="username"
+                placeholder="mayasharma"
+                required
+                autoFocus
+                className="h-9 w-full bg-transparent pl-1 text-sm outline-none"
+              />
+            </div>
+            <span className="text-[11px] font-normal text-muted-foreground">
+              This becomes your public creator handle and portfolio URL.
+            </span>
           </label>
           <label className="grid gap-2 text-xs font-bold">
             Email
-            <Input name="email" type="email" placeholder="you@example.com" required />
+            <Input
+              name="email"
+              type="email"
+              autoComplete="email"
+              placeholder="you@example.com"
+              required
+            />
           </label>
           <Button
             type="submit"
             disabled={loading}
             className="mt-2 h-11 bg-coral text-primary-foreground hover:bg-coral/90"
           >
+            {loading && <Loader2 className="size-4 animate-spin" />}
             {loading ? "Creating account..." : "Register & Send Magic Link"}
           </Button>
         </form>
@@ -405,6 +549,12 @@ export function SignupPage() {
           Sign in
         </Link>
       </p>
+      <p className="mt-2 text-center text-xs text-muted-foreground">
+        Brand or business account?{" "}
+        <a href={`${businessHubUrl}/signup`} className="font-semibold text-coral hover:underline">
+          Sign up on Business Suite
+        </a>
+      </p>
     </Shell>
   );
 }
@@ -413,16 +563,21 @@ export function ForgotPasswordPage() {
   const businessHubUrl = getBusinessUrl();
   const [email, setEmail] = useState("");
   const [loading, setLoading] = useState(false);
+  const [resending, setResending] = useState(false);
   const [sentTo, setSentTo] = useState<string | null>(null);
+  const [reqError, setReqError] = useState<string | null>(null);
 
   const handleRequest = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const clean = email.trim();
     if (!clean.includes("@")) {
-      toast.error("Please enter a valid email address.");
+      const msg = "Please enter a valid email address.";
+      setReqError(msg);
+      toast.error(msg);
       return;
     }
 
+    setReqError(null);
     setLoading(true);
     try {
       const res = await creatorApi.requestPasswordReset(clean);
@@ -430,9 +585,24 @@ export function ForgotPasswordPage() {
       toast.success(res.detail || "Check your email for a password reset link.");
     } catch (err: any) {
       const parsed = extractAuthError(err, "Unable to process your reset request right now.");
+      setReqError(parsed.detail);
       toast.error(parsed.detail);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleResendReset = async () => {
+    if (!sentTo) return;
+    setResending(true);
+    try {
+      const res = await creatorApi.requestPasswordReset(sentTo);
+      toast.success(res.detail || `Reset link resent to ${sentTo}.`);
+    } catch (err: any) {
+      const parsed = extractAuthError(err, "Unable to resend reset link right now.");
+      toast.error(parsed.detail);
+    } finally {
+      setResending(false);
     }
   };
 
@@ -446,7 +616,7 @@ export function ForgotPasswordPage() {
       }
     >
       {sentTo ? (
-        <div className="creator-card space-y-4 p-5 text-center">
+        <div className="creator-card space-y-4 p-5 text-center" role="status">
           <span className="mx-auto grid size-14 place-items-center rounded-full bg-teal-soft text-teal">
             <CheckCircle2 className="size-8" />
           </span>
@@ -456,7 +626,16 @@ export function ForgotPasswordPage() {
             minutes to choose a new password.
           </p>
           <div className="grid gap-2 pt-1">
-            <Button variant="outline" onClick={() => setSentTo(null)}>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={resending}
+              onClick={() => void handleResendReset()}
+            >
+              {resending && <Loader2 className="size-4 animate-spin" />}
+              {resending ? "Resending..." : "Resend reset link"}
+            </Button>
+            <Button variant="ghost" onClick={() => setSentTo(null)}>
               Try another email
             </Button>
             <Button className="bg-coral text-primary-foreground hover:bg-coral/90" asChild>
@@ -466,11 +645,13 @@ export function ForgotPasswordPage() {
         </div>
       ) : (
         <form className="grid gap-4" onSubmit={handleRequest}>
+          <FormErrorBanner message={reqError} />
           <label className="grid gap-2 text-xs font-bold">
             Account Email
             <Input
               name="email"
               type="email"
+              autoComplete="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="you@example.com"
@@ -483,6 +664,7 @@ export function ForgotPasswordPage() {
             disabled={loading}
             className="w-full bg-coral font-bold text-primary-foreground hover:bg-coral/90"
           >
+            {loading && <Loader2 className="size-4 animate-spin" />}
             {loading ? "Sending link..." : "Send Reset Link"}
           </Button>
         </form>
@@ -513,6 +695,7 @@ export function ResetPasswordPage() {
   const [token, setToken] = useState("");
   const [checking, setChecking] = useState(true);
   const [tokenError, setTokenError] = useState("");
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [showPass, setShowPass] = useState(false);
@@ -549,17 +732,25 @@ export function ResetPasswordPage() {
     };
   }, []);
 
+  const hasMinLength = newPassword.length >= 8;
+  const passwordsMatch = confirmPassword.length > 0 && newPassword === confirmPassword;
+
   const handleConfirm = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (newPassword.length < 8) {
-      toast.error("Password must be at least 8 characters.");
+    if (!hasMinLength) {
+      const msg = "Password must be at least 8 characters.";
+      setSubmitError(msg);
+      toast.error(msg);
       return;
     }
     if (newPassword !== confirmPassword) {
-      toast.error("Passwords do not match.");
+      const msg = "Passwords do not match.";
+      setSubmitError(msg);
+      toast.error(msg);
       return;
     }
 
+    setSubmitError(null);
     setSubmitting(true);
     try {
       const res = await creatorApi.confirmPasswordReset(token, newPassword, confirmPassword);
@@ -573,6 +764,7 @@ export function ResetPasswordPage() {
         data?.new_password?.[0] ||
         data?.confirm_password?.[0] ||
         "Could not reset password. Choose a stronger password.";
+      setSubmitError(msg);
       toast.error(msg);
     } finally {
       setSubmitting(false);
@@ -585,12 +777,12 @@ export function ResetPasswordPage() {
       sub="Choose a strong password (min 8 characters) for your creator account."
     >
       {checking ? (
-        <div className="creator-card flex flex-col items-center gap-3 p-8 text-center">
+        <div className="creator-card flex flex-col items-center gap-3 p-8 text-center" role="status">
           <Loader2 className="size-7 animate-spin text-coral" />
           <p className="text-xs text-muted-foreground">Verifying reset link...</p>
         </div>
       ) : tokenError ? (
-        <div className="creator-card space-y-4 p-6 text-center">
+        <div className="creator-card space-y-4 p-6 text-center" role="alert">
           <span className="mx-auto grid size-12 place-items-center rounded-full bg-destructive/10 text-destructive">
             <AlertCircle className="size-6" />
           </span>
@@ -606,11 +798,13 @@ export function ResetPasswordPage() {
         </div>
       ) : (
         <form className="grid gap-4" onSubmit={handleConfirm}>
+          <FormErrorBanner message={submitError} />
           <label className="grid gap-2 text-xs font-bold">
             New Password
             <div className="relative">
               <Input
                 type={showPass ? "text" : "password"}
+                autoComplete="new-password"
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}
                 placeholder="Minimum 8 characters"
@@ -628,23 +822,39 @@ export function ResetPasswordPage() {
                 {showPass ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
               </button>
             </div>
+            {newPassword.length > 0 && (
+              <span
+                className={`text-[11px] font-medium ${hasMinLength ? "text-teal" : "text-muted-foreground"}`}
+              >
+                {hasMinLength ? "✓ At least 8 characters" : `${newPassword.length}/8 characters minimum`}
+              </span>
+            )}
           </label>
           <label className="grid gap-2 text-xs font-bold">
             Confirm New Password
             <Input
               type={showPass ? "text" : "password"}
+              autoComplete="new-password"
               value={confirmPassword}
               onChange={(e) => setConfirmPassword(e.target.value)}
               placeholder="Re-enter password"
               minLength={8}
               required
             />
+            {confirmPassword.length > 0 && (
+              <span
+                className={`text-[11px] font-medium ${passwordsMatch ? "text-teal" : "text-destructive"}`}
+              >
+                {passwordsMatch ? "✓ Passwords match" : "Passwords do not match"}
+              </span>
+            )}
           </label>
           <Button
             type="submit"
             disabled={submitting}
             className="w-full bg-coral font-bold text-primary-foreground hover:bg-coral/90"
           >
+            {submitting && <Loader2 className="size-4 animate-spin" />}
             {submitting ? "Updating..." : "Update Password"}
           </Button>
         </form>

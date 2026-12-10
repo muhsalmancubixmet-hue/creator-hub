@@ -8,6 +8,15 @@ export interface MapMarker {
   subtitle?: string;
 }
 
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
 /** Reusable global map (Leaflet + OpenStreetMap) with clustering and optional radius. Browser-only: Leaflet loads after mount. */
 export function WorldMap({
   markers,
@@ -74,7 +83,9 @@ export function WorldMap({
     ).markerClusterGroup();
     markers.forEach((m) => {
       const mk = L.marker([m.lat, m.lng], { icon, title: m.title });
-      mk.bindTooltip(`<strong>${m.title}</strong>${m.subtitle ? `<br/>${m.subtitle}` : ""}`);
+      const safeTitle = escapeHtml(m.title);
+      const safeSubtitle = m.subtitle ? escapeHtml(m.subtitle) : "";
+      mk.bindTooltip(`<strong>${safeTitle}</strong>${safeSubtitle ? `<br/>${safeSubtitle}` : ""}`);
       mk.on("click", () => selectRef.current?.(m.id));
       group.addLayer(mk);
     });

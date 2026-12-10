@@ -150,6 +150,16 @@ export function Badge({
   );
 }
 
+function resolvePageKey(pathname: string): PageKey | undefined {
+  if (pathname === "/") return "dashboard";
+  if (pathname.startsWith("/campaigns/")) return "opportunities";
+  if (pathname.startsWith("/collabs/")) return "collab";
+  const seg = pathname.split("/").filter(Boolean)[0];
+  if (!seg) return "dashboard";
+  const normalized = seg === "social-media" ? "social" : seg;
+  return normalized in titles ? (normalized as PageKey) : undefined;
+}
+
 export function PageTop({
   label,
   title,
@@ -164,9 +174,7 @@ export function PageTop({
   children?: ReactNode;
 }) {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
-  const pageKey = (
-    pathname === "/" ? "dashboard" : pathname.slice(1).replace("social-media", "social")
-  ) as PageKey;
+  const pageKey = resolvePageKey(pathname);
   return (
     <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
       <div>
@@ -177,7 +185,7 @@ export function PageTop({
           {badge}
         </div>
         <h2 className="mt-1 font-display text-3xl sm:text-4xl">
-          {title || titles[pageKey]?.title || "Creator workspace"}
+          {title || (pageKey ? titles[pageKey].title : "Creator workspace")}
         </h2>
         {subtitle && <p className="mt-1 text-xs text-muted-foreground">{subtitle}</p>}
       </div>
@@ -207,7 +215,7 @@ export function FormSection({
 export function MiniChart({ values }: { values: number[] }) {
   const max = Math.max(...values, 1);
   return (
-    <div className="flex h-9 items-end gap-1">
+    <div className="flex h-9 items-end gap-1" aria-hidden="true">
       {values.map((v, i) => (
         <span
           key={i}
@@ -227,7 +235,7 @@ export function StatCard({
   index: number;
 }) {
   return (
-    <div className="creator-card creator-card-hover min-w-[220px] flex-1 p-4 sm:min-w-0">
+    <div className="creator-card creator-card-hover min-w-[220px] snap-start flex-1 p-4 sm:min-w-0">
       <div className="flex items-start justify-between">
         <p className="text-xs font-bold text-muted-foreground">{s.label}</p>
         <span
