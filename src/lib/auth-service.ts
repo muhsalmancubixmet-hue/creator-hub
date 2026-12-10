@@ -126,6 +126,7 @@ export const authService = {
     localStorage.removeItem("access_token");
     localStorage.removeItem("refresh_token");
     localStorage.removeItem("influencers.creator-session");
+    window.dispatchEvent(new CustomEvent("creator:session-cleared"));
   },
 
   async logout(): Promise<void> {

@@ -353,7 +353,7 @@ function CreatorSidebar() {
               {profile.name}
             </p>
             <p className="truncate text-[10px] text-sidebar-foreground/55">
-              {profile.displayName || "Creator Pro"}
+              {profile.handle || "Creator"}
             </p>
           </div>
           <ChevronRight className="ml-auto size-4 text-sidebar-foreground/50" />
@@ -439,12 +439,20 @@ function CreatorHeader({
   );
 }
 function ProfileMenu() {
-  const { profile } = useCurrentCreator();
+  const { profile, website } = useCurrentCreator();
   const navigate = useNavigate();
   const cleanHandle = (profile.handle || "creator").replace(/^@/, "");
 
   const handleOpenPublic = () => {
     void authService.openMarketplaceWithSSO(`/creator/${cleanHandle}`);
+  };
+
+  const handleOpenWebsite = () => {
+    const siteSlug = (website?.subdomain || cleanHandle || "creator")
+      .replace(/^@/, "")
+      .toLowerCase()
+      .replace(/[^a-z0-9-]/g, "");
+    window.open(getPortfolioOpenUrl(siteSlug), "_blank", "noopener,noreferrer");
   };
 
   return (
@@ -469,7 +477,7 @@ function ProfileMenu() {
           <Eye />
           View Public Profile
         </DropdownMenuItem>
-        <DropdownMenuItem onSelect={handleOpenPublic}>
+        <DropdownMenuItem onSelect={handleOpenWebsite}>
           <ExternalLink />
           View Website
         </DropdownMenuItem>

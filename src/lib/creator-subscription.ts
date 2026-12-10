@@ -44,6 +44,23 @@ function resolveIsPro(plans: BillingPlanDto[], sub: BillingSubscriptionDto | nul
   return name.includes("pro") || name.includes("growth") || name.includes("plus");
 }
 
+export function resetCreatorSubscriptionStore(): void {
+  storeState.plans = [];
+  storeState.subscription = null;
+  storeState.loading = false;
+  storeState.error = null;
+  storeState.aiCreditsRemaining = null;
+  storeState.initialized = false;
+  inflightFetch = null;
+  notify();
+}
+
+if (typeof window !== "undefined") {
+  window.addEventListener("creator:session-cleared", () => {
+    resetCreatorSubscriptionStore();
+  });
+}
+
 export async function refreshCreatorSubscription(force = false): Promise<void> {
   if (!authService.isAuthenticated()) {
     storeState.plans = [];
