@@ -1,20 +1,7 @@
-import React, {
-  createContext,
-  useContext,
-  useEffect,
-  useState,
-  useCallback,
-  type ReactNode,
-} from "react";
-import { creatorApi } from "@/lib/creator-api";
-import { demoAuth } from "@/lib/demo-auth";
-import {
-  creator as defaultDemoCreator,
-  portfolio as demoPortfolio,
-  services as demoServices,
-  opportunities as demoOpportunities,
-  inquiries as demoInquiries,
-} from "@/lib/creator-data";
+import { createContext, useContext, useEffect, useState, useCallback, type ReactNode } from "react";
+import { creatorApi, type CreatorWebsiteData, type SocialAccountItem } from "@/lib/creator-api";
+import { authService } from "@/lib/auth-service";
+import { getBackendOrigin, getMarketplaceUrl } from "@/lib/env";
 import { cn } from "@/lib/utils";
 
 export interface CreatorPreferences {
@@ -32,6 +19,15 @@ export interface CreatorPreferences {
     campaigns?: boolean;
     digest?: boolean;
   };
+  professional?: {
+    creator_type?: string;
+    experience?: string;
+    previous_collaborations?: string;
+    achievements?: string;
+  };
+  availability?: {
+    service_areas?: string[];
+  };
 }
 
 export interface CreatorProfileData {
@@ -45,6 +41,9 @@ export interface CreatorProfileData {
   bio: string;
   about: string;
   location: string;
+  currentLocation: string;
+  remoteAvailable: boolean;
+  travelAvailable: boolean;
   category: string;
   categories: string[];
   completion: number;
@@ -68,8 +67,10 @@ export interface WorkspacePortfolioItem {
   brand: string;
   date: string;
   image: string;
+  mediaType: string;
   format: string;
   views: string;
+  order: number;
   tags: string[];
   description?: string;
 }
@@ -79,8 +80,11 @@ export interface WorkspaceServiceItem {
   name: string;
   description: string;
   price: { amount: number; currency: string } | null;
+  isContactForPrice: boolean;
+  currency: string;
   deliverables: string;
   turnaround: string;
+  turnaroundDays: number;
   active: boolean;
 }
 
@@ -113,14 +117,30 @@ export interface WorkspaceInquiryItem {
   unread_count: number;
 }
 
+export interface CreatorNotificationItem {
+  id: string;
+  title: string;
+  text: string;
+  time: string;
+  unread: boolean;
+}
+
 export interface CreatorProfileContextType {
   profile: CreatorProfileData;
   loading: boolean;
+  error: string | null;
+  website: CreatorWebsiteData | null;
+  socialAccounts: SocialAccountItem[];
+  notifications: CreatorNotificationItem[];
   portfolio: WorkspacePortfolioItem[];
   services: WorkspaceServiceItem[];
   opportunities: WorkspaceOpportunityItem[];
   inquiries: WorkspaceInquiryItem[];
   refreshProfile: () => Promise<void>;
+  refreshWebsite: () => Promise<void>;
+  refreshSocialAccounts: () => Promise<void>;
+  refreshNotifications: () => Promise<void>;
+  markNotificationRead: (id: string) => Promise<void>;
   refreshPortfolio: () => Promise<void>;
   refreshServices: () => Promise<void>;
   refreshOpportunities: (params?: Record<string, string | number>) => Promise<void>;
@@ -129,106 +149,144 @@ export interface CreatorProfileContextType {
   updateProfileState: (partial: Partial<CreatorProfileData>) => void;
 }
 
+const EMPTY_PROFILE: CreatorProfileData = {
+  id: "",
+  name: "",
+  displayName: "",
+  handle: "",
+  email: "",
+  photo: null,
+  cover: null,
+  bio: "",
+  about: "",
+  location: "Remote / Worldwide",
+  currentLocation: "",
+  remoteAvailable: true,
+  travelAvailable: false,
+  category: "Content Creator",
+  categories: [],
+  completion: 0,
+  verified: false,
+  currency: "INR",
+  creatorType: "Content Creator",
+  languageCodes: ["en"],
+  timezone: "UTC",
+  profileUrl: "",
+  websiteUrl: "",
+  websiteStatus: "draft",
+  views_count: 0,
+  mfa_enabled: false,
+  preferences: {},
+};
+
 const CreatorProfileContext = createContext<CreatorProfileContextType | null>(null);
 
-function buildFallbackFromEmail(email: string): CreatorProfileData {
-  const cleanEmail = email.trim().toLowerCase();
-  if (cleanEmail === "ananya@influencers.com") {
-    return {
-      id: defaultDemoCreator.id,
-      name: defaultDemoCreator.name,
-      displayName: defaultDemoCreator.displayName,
-      handle: defaultDemoCreator.handle,
-      email: defaultDemoCreator.email,
-      photo: defaultDemoCreator.photo,
-      cover: defaultDemoCreator.cover,
-      bio: defaultDemoCreator.bio,
-      about: defaultDemoCreator.about,
-      location: defaultDemoCreator.location,
-      category: defaultDemoCreator.category,
-      categories: defaultDemoCreator.categories,
-      completion: defaultDemoCreator.completion,
-      verified: defaultDemoCreator.verified,
-      currency: defaultDemoCreator.currency,
-      creatorType: defaultDemoCreator.creatorType,
-      languageCodes: defaultDemoCreator.languageCodes,
-      timezone: defaultDemoCreator.timezone,
-      profileUrl: defaultDemoCreator.profileUrl,
-      websiteUrl: defaultDemoCreator.websiteUrl,
-    };
-  }
-
-  // Derive dynamic name and handle from user's email
-  const namePart = cleanEmail.split("@")[0] || "Creator";
-  const formattedName = namePart
-    .replace(/[._-]+/g, " ")
-    .replace(/\b\w/g, (char) => char.toUpperCase());
-
-  return {
-    id: `cr_${namePart}`,
-    name: formattedName,
-    displayName: formattedName,
-    handle: `@${namePart.replace(/\s+/g, "").toLowerCase()}`,
-    email: cleanEmail,
-    photo: null,
-    cover: null,
-    bio: "Content creator & storyteller.",
-    about: "Welcome to my creator workspace. Let's create impactful collaborations together.",
-    location: "Remote / Worldwide",
-    category: "Content Creator",
-    categories: ["Lifestyle"],
-    completion: 45,
-    verified: false,
-    currency: "USD",
-    creatorType: "Content Creator",
-    languageCodes: ["en"],
-    timezone: "UTC",
-    profileUrl: `${((import.meta as any).env?.VITE_MARKETPLACE_URL || "http://localhost:8082").replace(/\/+$/, "")}/creator/${namePart}`,
-    websiteUrl: `${((import.meta as any).env?.VITE_MARKETPLACE_URL || "http://localhost:8082").replace(/\/+$/, "")}/site/${namePart}`,
-    views_count: 0,
-  };
+function formattedFallbackName(handle: string): string {
+  const clean = handle.replace(/^@/, "").replace(/[._-]+/g, " ");
+  return clean.replace(/\b\w/g, (char) => char.toUpperCase()) || "Creator";
 }
 
 export function CreatorProfileProvider({ children }: { children: ReactNode }) {
-  const currentEmail = demoAuth.getEmail() || "ananya@influencers.com";
-  const isDemoAnanya = currentEmail.trim().toLowerCase() === "ananya@influencers.com";
-
-  const [profile, setProfile] = useState<CreatorProfileData>(() =>
-    buildFallbackFromEmail(currentEmail),
-  );
-  const [portfolio, setPortfolio] = useState<WorkspacePortfolioItem[]>(() =>
-    isDemoAnanya ? (demoPortfolio as unknown as WorkspacePortfolioItem[]) : [],
-  );
-  const [services, setServices] = useState<WorkspaceServiceItem[]>(() =>
-    isDemoAnanya ? (demoServices as unknown as WorkspaceServiceItem[]) : [],
-  );
+  const [profile, setProfile] = useState<CreatorProfileData>(EMPTY_PROFILE);
+  const [website, setWebsite] = useState<CreatorWebsiteData | null>(null);
+  const [socialAccounts, setSocialAccounts] = useState<SocialAccountItem[]>([]);
+  const [notifications, setNotifications] = useState<CreatorNotificationItem[]>([]);
+  const [portfolio, setPortfolio] = useState<WorkspacePortfolioItem[]>([]);
+  const [services, setServices] = useState<WorkspaceServiceItem[]>([]);
   const [opportunities, setOpportunities] = useState<WorkspaceOpportunityItem[]>([]);
-  const [inquiries, setInquiries] = useState<WorkspaceInquiryItem[]>(() =>
-    isDemoAnanya ? (demoInquiries as unknown as WorkspaceInquiryItem[]) : [],
-  );
+  const [inquiries, setInquiries] = useState<WorkspaceInquiryItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const fetchWebsite = useCallback(async () => {
+    try {
+      const siteData = await creatorApi.getWebsite();
+      setWebsite(siteData);
+      const nextStatus =
+        siteData.status === "SUSPENDED"
+          ? "suspended"
+          : siteData.is_published && siteData.status !== "DRAFT"
+            ? "published"
+            : "draft";
+      setProfile((prev) => ({
+        ...prev,
+        websiteStatus: nextStatus,
+        ...(siteData.full_url ? { websiteUrl: siteData.full_url } : {}),
+      }));
+    } catch {
+      // Website endpoint may fail independently; keep existing state
+    }
+  }, []);
+
+  const fetchSocialAccounts = useCallback(async () => {
+    try {
+      const accs = await creatorApi.getSocialAccounts();
+      setSocialAccounts(Array.isArray(accs) ? accs : []);
+    } catch {
+      setSocialAccounts([]);
+    }
+  }, []);
+
+  const fetchNotifications = useCallback(async () => {
+    try {
+      const res: any = await creatorApi.getNotifications();
+      const arr = Array.isArray(res) ? res : res?.results || [];
+      setNotifications(
+        arr.map((n: any) => ({
+          id: String(n.id),
+          title: n.title || "Notification",
+          text: n.message || "",
+          time: n.created_at ? new Date(n.created_at).toLocaleString() : "Recent",
+          unread: !n.is_read,
+        })),
+      );
+    } catch {
+      setNotifications([]);
+    }
+  }, []);
+
+  const markNotificationRead = useCallback(async (id: string) => {
+    setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, unread: false } : n)));
+    try {
+      await creatorApi.markNotificationRead(id);
+    } catch {
+      // Optimistic state kept
+    }
+  }, []);
 
   const fetchProfile = useCallback(async () => {
     try {
       setLoading(true);
+      setError(null);
       const data = await creatorApi.getProfile();
       if (data && (data.handle || data.display_name || data.id)) {
-        const rawHandle = data.handle || "creator";
-        const handle = rawHandle.startsWith("@") ? rawHandle : `@${rawHandle}`;
+        const rawHandle = String(data.handle || "creator").replace(/^@/, "");
+        const handle = `@${rawHandle}`;
         const displayName = data.display_name || formattedFallbackName(rawHandle);
-        const name = displayName;
+        const marketplaceBase = getMarketplaceUrl();
 
-        // Resolve location string
         let location = data.location_text || "";
         if (!location && data.primary_location_details) {
           const loc = data.primary_location_details;
-          location = [loc.city, loc.country_name].filter(Boolean).join(", ");
+          location = [loc.name || loc.city, loc.country_code === "IN" ? "India" : loc.country_code]
+            .filter(Boolean)
+            .join(", ");
         }
         if (!location) location = "Remote / Worldwide";
 
-        // Resolve category string
+        let currentLocation = "";
+        if (data.current_location_details) {
+          const cl = data.current_location_details;
+          currentLocation = [
+            cl.name || cl.city,
+            cl.country_code === "IN" ? "India" : cl.country_code,
+          ]
+            .filter(Boolean)
+            .join(", ");
+        }
+
         let category = "Content Creator";
-        let categories: string[] = ["Lifestyle"];
+        let categories: string[] = [];
         if (Array.isArray(data.categories) && data.categories.length > 0) {
           categories = data.categories.map((c: any) => c.category?.name || c.name).filter(Boolean);
           if (categories.length > 0) {
@@ -236,44 +294,58 @@ export function CreatorProfileProvider({ children }: { children: ReactNode }) {
           }
         }
 
-        const email = data.email || demoAuth.getEmail() || "";
+        const email = data.email || authService.getEmailFromToken() || "";
+        const prefs: CreatorPreferences = data.preferences || {};
 
-        setProfile({
-          id: data.id || `cr_${rawHandle}`,
-          name,
+        setProfile((prev) => ({
+          ...prev,
+          id: data.id || "",
+          name: displayName,
           displayName,
           handle,
           email,
           photo: data.photo_url || null,
           cover: data.cover_url || null,
           bio: data.bio || "",
-          about: data.about || data.bio || "",
+          about: data.about || "",
           location,
+          currentLocation,
+          remoteAvailable: data.remote_available ?? true,
+          travelAvailable: data.travel_available ?? false,
           category,
           categories,
           completion:
-            typeof data.completion_percentage === "number"
-              ? data.completion_percentage
-              : data.bio
-                ? 75
-                : 40,
+            typeof data.completion_percentage === "number" ? data.completion_percentage : 0,
           verified: data.verification_status === "VERIFIED",
-          currency: data.currency || "USD",
-          creatorType: data.creator_type || "Content Creator",
+          currency: data.currency || "INR",
+          creatorType: prefs.professional?.creator_type || data.creator_type || "Content Creator",
           languageCodes: Array.isArray(data.languages)
             ? data.languages.map((l: any) => l.language_code)
             : ["en"],
-          timezone: data.timezone || "UTC",
-          profileUrl: `${((import.meta as any).env?.VITE_MARKETPLACE_URL || "http://localhost:8082").replace(/\/+$/, "")}/creator/${rawHandle.replace(/^@/, "")}`,
-          websiteUrl: `${((import.meta as any).env?.VITE_MARKETPLACE_URL || "http://localhost:8082").replace(/\/+$/, "")}/site/${rawHandle.replace(/^@/, "").toLowerCase()}`,
+          timezone: prefs.regional?.timezone || data.timezone || "UTC",
+          profileUrl: marketplaceBase
+            ? `${marketplaceBase}/creator/${rawHandle}`
+            : `/creator/${rawHandle}`,
+          websiteUrl:
+            prev.websiteUrl ||
+            (marketplaceBase
+              ? `${marketplaceBase}/site/${rawHandle.toLowerCase()}`
+              : `/site/${rawHandle.toLowerCase()}`),
           views_count: typeof data.views_count === "number" ? data.views_count : 0,
-          mfa_enabled: !!data.mfa_enabled,
-          preferences: data.preferences || {},
-        });
+          mfa_enabled: Boolean(data.mfa_enabled),
+          preferences: prefs,
+        }));
       }
-    } catch {
-      const activeEmail = demoAuth.getEmail() || "ananya@influencers.com";
-      setProfile(buildFallbackFromEmail(activeEmail));
+    } catch (err: any) {
+      const httpStatus = err?.response?.status;
+      if (httpStatus === 401) {
+        authService.clearSession();
+        return;
+      }
+      setError(
+        err?.response?.data?.detail ||
+          "Could not load your creator profile. Please check your connection and retry.",
+      );
     } finally {
       setLoading(false);
     }
@@ -283,10 +355,10 @@ export function CreatorProfileProvider({ children }: { children: ReactNode }) {
     try {
       const data = await creatorApi.getPortfolio();
       const rawList = Array.isArray(data) ? data : data?.results || [];
-      const mapped = rawList.map((item: any) => ({
+      const mapped: WorkspacePortfolioItem[] = rawList.map((item: any, idx: number) => ({
         id: String(item.id),
         title: item.title || "Untitled Project",
-        category: item.category || "Lifestyle",
+        category: item.format_tag || item.format || "Showcase",
         brand: item.brand || item.brand_name || "Brand Partner",
         date:
           item.deliverable_date ||
@@ -297,6 +369,7 @@ export function CreatorProfileProvider({ children }: { children: ReactNode }) {
               })
             : "Recent"),
         image: item.image || item.media_url || "",
+        mediaType: item.media_type || "REEL",
         format: item.format || item.format_tag || "Reel",
         views:
           typeof item.views === "number"
@@ -304,6 +377,7 @@ export function CreatorProfileProvider({ children }: { children: ReactNode }) {
             : item.views_count
               ? item.views_count.toLocaleString()
               : "0",
+        order: typeof item.order === "number" ? item.order : idx,
         tags: Array.isArray(item.tags)
           ? item.tags
           : [item.format_tag || "Showcase"].filter(Boolean),
@@ -311,50 +385,46 @@ export function CreatorProfileProvider({ children }: { children: ReactNode }) {
       }));
       setPortfolio(mapped);
     } catch {
-      if (isDemoAnanya) {
-        setPortfolio(demoPortfolio as unknown as WorkspacePortfolioItem[]);
-      } else {
-        setPortfolio([]);
-      }
+      setPortfolio([]);
     }
-  }, [isDemoAnanya]);
+  }, []);
 
   const fetchServices = useCallback(async () => {
     try {
       const data = await creatorApi.getServices();
       const rawList = Array.isArray(data) ? data : data?.results || [];
-      const mapped = rawList.map((item: any) => {
+      const mapped: WorkspaceServiceItem[] = rawList.map((item: any) => {
         const priceCents = item.price_cents ?? item.starting_price_cents ?? 0;
+        const currency = item.currency || "INR";
+        const isContact = Boolean(item.is_contact_for_price) || priceCents === 0;
+        const turnaroundDays =
+          typeof item.turnaround_days === "number" && item.turnaround_days > 0
+            ? item.turnaround_days
+            : 7;
         return {
           id: String(item.id),
           name: item.name || "Custom Service",
           description: item.description || "Custom creator deliverable package.",
-          price:
-            item.is_contact_for_price || priceCents === 0
-              ? null
-              : { amount: priceCents / 100, currency: item.currency || "USD" },
+          price: isContact ? null : { amount: priceCents / 100, currency },
+          isContactForPrice: isContact,
+          currency,
           deliverables: item.deliverables || item.deliverables_spec || "1 deliverable",
-          turnaround: item.turnaround_days
-            ? `${item.turnaround_days} days`
-            : item.turnaround || "7–10 days",
+          turnaround: `${turnaroundDays} days`,
+          turnaroundDays,
           active: item.is_active ?? true,
         };
       });
       setServices(mapped);
     } catch {
-      if (isDemoAnanya) {
-        setServices(demoServices as unknown as WorkspaceServiceItem[]);
-      } else {
-        setServices([]);
-      }
+      setServices([]);
     }
-  }, [isDemoAnanya]);
+  }, []);
 
   const fetchOpportunities = useCallback(async (params?: Record<string, string | number>) => {
     try {
       const data = await creatorApi.getOpportunities(params);
       const rawList = Array.isArray(data) ? data : data?.results || [];
-      const mapped = rawList.map((item: any) => {
+      const mapped: WorkspaceOpportunityItem[] = rawList.map((item: any) => {
         const budgetNum =
           typeof item.budget === "number"
             ? item.budget
@@ -364,7 +434,7 @@ export function CreatorProfileProvider({ children }: { children: ReactNode }) {
         const minBudget = item.budget?.min ?? budgetNum;
         const maxBudget = item.budget?.max ?? minBudget;
         const currency = item.currency || "INR";
-        const locName = item.location || item.location_text || "Kerala, India";
+        const locName = item.location || item.location_text || "Remote";
         const lat = typeof item.lat === "number" ? item.lat : 9.9312;
         const lng = typeof item.lng === "number" ? item.lng : 76.2673;
         const isRemote =
@@ -414,14 +484,14 @@ export function CreatorProfileProvider({ children }: { children: ReactNode }) {
     try {
       const data = await creatorApi.getInquiries();
       const rawList = Array.isArray(data) ? data : data?.results || [];
-      const mapped = rawList.map((item: any) => {
+      const mapped: WorkspaceInquiryItem[] = rawList.map((item: any) => {
         const budgetStr =
           typeof item.budget === "string"
             ? item.budget
             : item.budget_cents
-              ? `$${(item.budget_cents / 100).toLocaleString()}`
+              ? `${item.currency || "INR"} ${(item.budget_cents / 100).toLocaleString()}`
               : item.budget
-                ? `$${item.budget}`
+                ? `${item.currency || "INR"} ${item.budget}`
                 : "Contact";
         const dateStr =
           item.date ||
@@ -447,7 +517,7 @@ export function CreatorProfileProvider({ children }: { children: ReactNode }) {
           id: String(item.id),
           business: item.business || item.business_name || "Brand Partner",
           campaign: item.campaign || item.subject || "Collaboration Proposal",
-          message: item.message || "Hi, we are interested in discussing a collaboration with you.",
+          message: item.message || "",
           budget: budgetStr,
           date: dateStr,
           status: statusTitle,
@@ -457,13 +527,9 @@ export function CreatorProfileProvider({ children }: { children: ReactNode }) {
       });
       setInquiries(mapped);
     } catch {
-      if (isDemoAnanya) {
-        setInquiries(demoInquiries as unknown as WorkspaceInquiryItem[]);
-      } else {
-        setInquiries([]);
-      }
+      setInquiries([]);
     }
-  }, [isDemoAnanya]);
+  }, []);
 
   const markInquiryAsRead = useCallback(async (id: string) => {
     setInquiries((prev) =>
@@ -477,12 +543,28 @@ export function CreatorProfileProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
+    if (!authService.isAuthenticated()) {
+      setLoading(false);
+      return;
+    }
     void fetchProfile();
+    void fetchWebsite();
+    void fetchSocialAccounts();
+    void fetchNotifications();
     void fetchPortfolio();
     void fetchServices();
     void fetchOpportunities();
     void fetchInquiries();
-  }, [fetchProfile, fetchPortfolio, fetchServices, fetchOpportunities, fetchInquiries]);
+  }, [
+    fetchProfile,
+    fetchWebsite,
+    fetchSocialAccounts,
+    fetchNotifications,
+    fetchPortfolio,
+    fetchServices,
+    fetchOpportunities,
+    fetchInquiries,
+  ]);
 
   const updateProfileState = useCallback((partial: Partial<CreatorProfileData>) => {
     setProfile((prev) => ({ ...prev, ...partial }));
@@ -493,11 +575,19 @@ export function CreatorProfileProvider({ children }: { children: ReactNode }) {
       value={{
         profile,
         loading,
+        error,
+        website,
+        socialAccounts,
+        notifications,
         portfolio,
         services,
         opportunities,
         inquiries,
         refreshProfile: fetchProfile,
+        refreshWebsite: fetchWebsite,
+        refreshSocialAccounts: fetchSocialAccounts,
+        refreshNotifications: fetchNotifications,
+        markNotificationRead,
         refreshPortfolio: fetchPortfolio,
         refreshServices: fetchServices,
         refreshOpportunities: fetchOpportunities,
@@ -511,23 +601,25 @@ export function CreatorProfileProvider({ children }: { children: ReactNode }) {
   );
 }
 
-function formattedFallbackName(handle: string): string {
-  const clean = handle.replace(/^@/, "").replace(/[._-]+/g, " ");
-  return clean.replace(/\b\w/g, (char) => char.toUpperCase()) || "Creator";
-}
-
 export function useCurrentCreator(): CreatorProfileContextType {
   const ctx = useContext(CreatorProfileContext);
   if (!ctx) {
-    const fallbackEmail = demoAuth.getEmail() || "ananya@influencers.com";
     return {
-      profile: buildFallbackFromEmail(fallbackEmail),
+      profile: EMPTY_PROFILE,
       loading: false,
+      error: null,
+      website: null,
+      socialAccounts: [],
+      notifications: [],
       portfolio: [],
       services: [],
       opportunities: [],
       inquiries: [],
       refreshProfile: async () => {},
+      refreshWebsite: async () => {},
+      refreshSocialAccounts: async () => {},
+      refreshNotifications: async () => {},
+      markNotificationRead: async () => {},
       refreshPortfolio: async () => {},
       refreshServices: async () => {},
       refreshOpportunities: async () => {},
@@ -555,13 +647,9 @@ export function resolveMediaUrl(url?: string | null): string | null {
   ) {
     return trimmed;
   }
-  const apiBase =
-    (typeof import.meta !== "undefined" &&
-      (import.meta as any).env?.["VITE_API_BASE_URL"]) ||
-    "http://127.0.0.1:8000/api/v1";
-  const backendOrigin = apiBase.replace(/\/api\/v1\/?$/, "").replace(/\/+$/, "");
+  const backendOrigin = getBackendOrigin();
   const normalizedPath = trimmed.startsWith("/") ? trimmed : `/${trimmed}`;
-  return `${backendOrigin}${normalizedPath}`;
+  return backendOrigin ? `${backendOrigin}${normalizedPath}` : normalizedPath;
 }
 
 /**

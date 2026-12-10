@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
-import { TrendingUp } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { AlertCircle, RefreshCw, TrendingUp } from "lucide-react";
 import {
   Area,
   AreaChart,
@@ -13,8 +13,6 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Badge, PageTop, SectionHead } from "@/components/workspace-shared";
 import { creatorApi } from "@/lib/creator-api";
-import { demoAuth } from "@/lib/demo-auth";
-import { analytics } from "@/lib/creator-data";
 import { useCurrentCreator } from "@/lib/creator-profile-context";
 
 function Ranking({ title, rows }: { title: string; rows: string[][] }) {
@@ -23,7 +21,10 @@ function Ranking({ title, rows }: { title: string; rows: string[][] }) {
       <h3 className="font-display text-xl">{title}</h3>
       <div className="mt-5 space-y-4">
         {rows.map((r, i) => (
-          <div key={r[0]} className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3">
+          <div
+            key={`${r[0]}-${i}`}
+            className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3"
+          >
             <span className="grid size-7 place-items-center rounded-md bg-muted text-xs font-black">
               {i + 1}
             </span>
@@ -37,33 +38,31 @@ function Ranking({ title, rows }: { title: string; rows: string[][] }) {
 }
 
 export default function AnalyticsSection() {
-  const { profile, portfolio, services } = useCurrentCreator();
-  const isDemo = demoAuth.isDemoUser();
-  const [period, setPeriod] = useState("30 days");
+  const { profile, portfolio, services, website } = useCurrentCreator();
   const [liveAnalytics, setLiveAnalytics] = useState<any>(null);
   const [loadingAnalytics, setLoadingAnalytics] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
-  useEffect(() => {
-    let mounted = true;
-    creatorApi
-      .getAnalytics()
-      .then((data: any) => {
-        if (mounted && data) {
-          setLiveAnalytics(data);
-        }
-      })
-      .catch((err) => {
-        console.warn("Could not load backend analytics:", err);
-      })
-      .finally(() => {
-        if (mounted) setLoadingAnalytics(false);
-      });
-    return () => {
-      mounted = false;
-    };
+  const loadAnalytics = useCallback(async () => {
+    setLoadingAnalytics(true);
+    setLoadError(null);
+    try {
+      const data = await creatorApi.getAnalytics();
+      if (data) {
+        setLiveAnalytics(data);
+      }
+    } catch (err: any) {
+      setLoadError(err?.response?.data?.detail || "Could not load live analytics from the server.");
+    } finally {
+      setLoadingAnalytics(false);
+    }
   }, []);
 
-  const zeroAnalytics = useMemo(
+  useEffect(() => {
+    void loadAnalytics();
+  }, [loadAnalytics]);
+
+  const emptyChart = useMemo(
     () => [
       { day: "Mon", views: 0, visitors: 0 },
       { day: "Tue", views: 0, visitors: 0 },
@@ -76,108 +75,82 @@ export default function AnalyticsSection() {
     [],
   );
 
-  const chartData = liveAnalytics?.chart_data?.length
-    ? liveAnalytics.chart_data
-    : isDemo
-      ? analytics
-      : zeroAnalytics;
+  const chartData = liveAnalytics?.chart_data?.length ? liveAnalytics.chart_data : emptyChart;
 
-  const statMetrics = liveAnalytics
-    ? [
-        [
-          "Profile views",
-          (liveAnalytics.profile_views ?? profile.views_count ?? 0).toLocaleString(),
-          "+12.5%",
-        ],
-        ["Website visitors", (liveAnalytics.website_visitors ?? 0).toLocaleString(), "+8.2%"],
-        ["Portfolio views", (liveAnalytics.portfolio_views ?? 0).toLocaleString(), "+15.0%"],
-        [
-          "Active Inquiries",
-          (liveAnalytics.total_inquiries ?? 0).toLocaleString(),
-          `${liveAnalytics.new_inquiries ?? 0} new`,
-        ],
-        [
-          "In Negotiation",
-          (liveAnalytics.negotiating_inquiries ?? 0).toLocaleString(),
-          "In discussion",
-        ],
-        [
-          "Accepted Deals",
-          (liveAnalytics.accepted_inquiries ?? 0).toLocaleString(),
-          `${liveAnalytics.active_collabs ?? 0} active`,
-        ],
-      ]
-    : isDemo
-      ? [
-          ["Profile views", "24,812", "+18.2%"],
-          ["Website visitors", "8,642", "+12.4%"],
-          ["Portfolio views", "62,410", "+24.6%"],
-          ["Social clicks", "5,384", "+9.1%"],
-          ["Contact clicks", "1,206", "+16.8%"],
-          ["Collaboration inquiries", "36", "+8 this month"],
-        ]
-      : [
-          ["Profile views", (profile.views_count ?? 0).toLocaleString(), "0%"],
-          ["Website visitors", "0", "0%"],
-          ["Portfolio views", "0", "0%"],
-          ["Social clicks", "0", "0%"],
-          ["Contact clicks", "0", "0%"],
-          ["Collaboration inquiries", "0", "0 this month"],
-        ];
+  const websiteVisitorsCount = liveAnalytics?.website_visitors ?? website?.visitors_count ?? 0;
+  const profileViewsCount = liveAnalytics?.profile_views ?? profile.views_count ?? 0;
+  const portfolioViewsCount = liveAnalytics?.portfolio_views ?? 0;
+  const totalInquiries = liveAnalytics?.total_inquiries ?? 0;
+  const newInquiries = liveAnalytics?.new_inquiries ?? 0;
+  const negotiatingInquiries = liveAnalytics?.negotiating_inquiries ?? 0;
+  const acceptedInquiries = liveAnalytics?.accepted_inquiries ?? 0;
+  const activeCollabs = liveAnalytics?.active_collabs ?? 0;
+
+  const statMetrics = [
+    ["Profile views", profileViewsCount.toLocaleString(), "Live total"],
+    [
+      "Website visitors",
+      websiteVisitorsCount.toLocaleString(),
+      website?.is_published ? "Published" : "Draft",
+    ],
+    ["Portfolio views", portfolioViewsCount.toLocaleString(), `${portfolio.length} items`],
+    ["Active Inquiries", totalInquiries.toLocaleString(), `${newInquiries} new`],
+    ["In Negotiation", negotiatingInquiries.toLocaleString(), "In discussion"],
+    ["Accepted Deals", acceptedInquiries.toLocaleString(), `${activeCollabs} active`],
+  ];
 
   const topPortfolioRows: string[][] =
     liveAnalytics?.top_portfolio && liveAnalytics.top_portfolio.length > 0
-      ? liveAnalytics.top_portfolio.map((p: any) => [p.title, p.views])
-      : isDemo
-        ? portfolio.slice(0, 3).map((p) => [p.title, p.views])
-        : portfolio.length > 0
-          ? portfolio.slice(0, 3).map((p) => [p.title, "0 views"])
-          : [["No portfolio items yet", "0 views"]];
+      ? liveAnalytics.top_portfolio.map((p: any) => [
+          p.title,
+          p.views || `${(p.views_count ?? 0).toLocaleString()} views`,
+        ])
+      : portfolio.length > 0
+        ? portfolio.slice(0, 3).map((p) => [p.title, `${p.views || "0"} views`])
+        : [["No portfolio items yet", "0 views"]];
 
   const topTrafficRows: string[][] =
     liveAnalytics?.traffic_sources && liveAnalytics.traffic_sources.length > 0
       ? liveAnalytics.traffic_sources.map((t: any) => [t.source, t.percentage])
-      : isDemo
-        ? [
-            ["Instagram", "46%"],
-            ["Google Search", "24%"],
-            ["Direct", "18%"],
-          ]
-        : [
-            ["Direct", "0%"],
-            ["Instagram", "0%"],
-            ["Google Search", "0%"],
-          ];
+      : [["No referral data recorded yet", "—"]];
 
   const topServicesRows: string[][] =
-    services.length > 0
-      ? services
-          .slice(0, 3)
-          .map((s) => [s.name, s.price ? `${s.price.currency} ${s.price.amount}` : "Custom"])
-      : isDemo
-        ? [
-            ["Instagram Reel", "2,840"],
-            ["Travel Story Package", "1,906"],
-            ["UGC Content", "1,420"],
-          ]
+    liveAnalytics?.top_services && liveAnalytics.top_services.length > 0
+      ? liveAnalytics.top_services.map((s: any) => [
+          s.name,
+          `${(s.views_count ?? s.bookings_count ?? 0).toLocaleString()} views`,
+        ])
+      : services.length > 0
+        ? services
+            .slice(0, 3)
+            .map((s) => [s.name, s.active ? "Active · 0 tracked views" : "Hidden"])
         : [["No services packaged", "0 views"]];
 
   return (
     <div>
       <PageTop label="YOUR GROWTH, MADE CLEAR">
-        <div className="flex gap-1 rounded-lg border bg-card p-1">
-          {["7 days", "30 days", "3 months", "1 year"].map((x) => (
-            <Button
-              key={x}
-              size="sm"
-              variant={period === x ? "default" : "ghost"}
-              onClick={() => setPeriod(x)}
-            >
-              {x}
-            </Button>
-          ))}
+        <div className="flex items-center gap-2 rounded-lg border bg-card px-3 py-1.5 text-xs font-semibold text-muted-foreground">
+          <span>Last 7 days · Live workspace summary</span>
         </div>
       </PageTop>
+
+      {loadError && (
+        <div className="mb-4 creator-card border-destructive/40 bg-destructive/5 p-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2 text-xs font-semibold text-destructive">
+            <AlertCircle className="size-4 shrink-0" />
+            <span>{loadError}</span>
+          </div>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => void loadAnalytics()}
+            className="gap-1.5 text-xs"
+          >
+            <RefreshCw className="size-3.5" /> Retry
+          </Button>
+        </div>
+      )}
+
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
         {loadingAnalytics
           ? Array.from({ length: 6 }).map((_, idx) => (
@@ -197,7 +170,7 @@ export default function AnalyticsSection() {
             ))}
       </div>
       <div className="creator-card mt-6 p-5 sm:p-6">
-        <SectionHead eyebrow="PERFORMANCE" title="Attention over time" />
+        <SectionHead eyebrow="LAST 7 DAYS" title="Attention over time" />
         <div className="h-[320px]">
           <ResponsiveContainer width="100%" height="100%">
             <AreaChart data={chartData}>
@@ -221,6 +194,7 @@ export default function AnalyticsSection() {
               <Area
                 type="monotone"
                 dataKey="views"
+                name="Portfolio Views"
                 stroke="var(--coral)"
                 strokeWidth={3}
                 fill="url(#areaFill)"
@@ -228,6 +202,7 @@ export default function AnalyticsSection() {
               <Area
                 type="monotone"
                 dataKey="visitors"
+                name="Inquiries"
                 stroke="var(--teal)"
                 strokeWidth={2}
                 fill="transparent"

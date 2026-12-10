@@ -27,10 +27,13 @@ export interface CreatorProfileUpdatePayload {
   previous_collaborations?: string;
   achievements?: string;
   location_text?: string;
+  current_location?: string | null;
   categories?: string[];
   languages?: string[];
   is_accepting_offers?: boolean;
   is_travel_ready?: boolean;
+  remote_available?: boolean;
+  travel_available?: boolean;
   photo_url?: string;
   cover_url?: string;
   preferences?: Record<string, any>;
@@ -44,10 +47,11 @@ export interface PortfolioCreatePayload {
   format_tag?: string | undefined;
   image?: string | undefined;
   media_url?: string | undefined;
+  media_type?: "REEL" | "IMAGE" | "VIDEO" | "UGC" | "ARTICLE" | undefined;
   description?: string | undefined;
-  category?: string | undefined;
   deliverable_date?: string | undefined;
   views_count?: number | undefined;
+  order?: number | undefined;
 }
 
 export interface ServiceCreatePayload {
@@ -60,6 +64,65 @@ export interface ServiceCreatePayload {
   currency?: string | undefined;
   turnaround_days?: number | undefined;
   is_active?: boolean | undefined;
+  is_contact_for_price?: boolean | undefined;
+}
+
+export interface BillingPlanDto {
+  id: string;
+  name: string;
+  audience: string;
+  price_cents: number;
+  currency: string;
+  interval: string;
+  features_list: string[];
+  is_active: boolean;
+  created_at: string;
+}
+
+export interface BillingSubscriptionDto {
+  id?: string;
+  user?: string;
+  user_email?: string;
+  plan: string | null;
+  plan_name?: string;
+  status: string;
+  start_date?: string;
+  current_period_end?: string | null;
+  cancel_at_period_end?: boolean;
+  created_at?: string;
+}
+
+export interface CheckoutOrderDto {
+  order_id: string;
+  amount_cents: number;
+  currency: string;
+  key_id: string;
+  plan_id: string;
+  plan_name: string;
+  payment_id: string;
+}
+
+export interface BrandPitchPayload {
+  brand_name: string;
+  industry: string;
+  creator_niche: string;
+  creator_handle: string;
+  format: "DM" | "EMAIL" | "RATE_CARD";
+  tone: "creative" | "roi" | "concise";
+}
+
+export interface AiGenerationResponse {
+  text: string;
+  provider: string;
+  is_pro?: boolean;
+  remaining_credits?: number | null;
+}
+
+export interface MediaKitRequestPayload {
+  requester_name: string;
+  requester_email: string;
+  company_name?: string | undefined;
+  notes?: string | undefined;
 }
 
 export interface OpportunityApplyPayload {
@@ -136,7 +199,7 @@ export const creatorApi = {
   },
 
   // Media upload
-  async uploadMedia(file: File, fileType: "AVATAR" | "COVER" | "IMAGE" = "AVATAR") {
+  async uploadMedia(file: File, fileType: "AVATAR" | "COVER" | "IMAGE" | "VIDEO" = "AVATAR") {
     const formData = new FormData();
     formData.append("file", file);
     formData.append("file_type", fileType);
@@ -383,6 +446,71 @@ export const creatorApi = {
   async markNotificationRead(id: string) {
     const res = await apiClient.patch(`/creator/notifications/${id}/read/`);
     return res.data;
+  },
+
+  // Billing & Subscriptions
+  async getBillingPlans(audience = "INFLUENCER"): Promise<BillingPlanDto[]> {
+    const res = await apiClient.get<BillingPlanDto[]>("/billing/plans/", {
+      params: { audience },
+    });
+    return res.data;
+  },
+
+  async getBillingSubscription(): Promise<BillingSubscriptionDto> {
+    const res = await apiClient.get<BillingSubscriptionDto>("/billing/subscription/");
+    return res.data;
+  },
+
+  async createCheckoutOrder(planId: string): Promise<CheckoutOrderDto> {
+    const res = await apiClient.post<CheckoutOrderDto>("/billing/checkout/order/", {
+      plan_id: planId,
+    });
+    return res.data;
+  },
+
+  async verifyCheckoutPayment(payload: {
+    razorpay_order_id: string;
+    razorpay_payment_id: string;
+    razorpay_signature: string;
+    plan_id: string;
+  }) {
+    const res = await apiClient.post("/billing/checkout/verify/", payload);
+    return res.data;
+  },
+
+  async cancelSubscription(): Promise<BillingSubscriptionDto> {
+    const res = await apiClient.delete<BillingSubscriptionDto>("/billing/subscription/");
+    return res.data;
+  },
+
+  async resumeSubscription(): Promise<BillingSubscriptionDto> {
+    const res = await apiClient.patch<BillingSubscriptionDto>("/billing/subscription/", {
+      cancel_at_period_end: false,
+    });
+    return res.data;
+  },
+
+  // AI Studio Proxy
+  async generateBrandPitch(payload: BrandPitchPayload): Promise<AiGenerationResponse> {
+    const res = await apiClient.post<AiGenerationResponse>("/ai/brand-pitch/", payload);
+    return res.data;
+  },
+
+  // Media Kit PDF Generation
+  async requestMediaKit(slug: string, payload: MediaKitRequestPayload) {
+    const cleanSlug = slug.replace(/^@/, "");
+    const res = await apiClient.post(
+      `/public/creators/${encodeURIComponent(cleanSlug)}/media-kit/`,
+      payload,
+    );
+    return res.data as {
+      status: string;
+      creator_handle: string;
+      creator_name: string;
+      download_url: string;
+      recipient_email: string;
+      detail: string;
+    };
   },
 
   // Public Geographic Taxonomy

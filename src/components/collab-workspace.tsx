@@ -13,73 +13,81 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
-import { collaborations, milestoneSteps, type CollabMessage } from "@/lib/creator-data";
+import { milestoneSteps, type CollabMessage } from "@/lib/creator-data";
 import { DropZone } from "@/components/workspace-extras";
-import { useCurrentCreator } from "@/lib/creator-profile-context";
+import { resolveMediaUrl, useCurrentCreator } from "@/lib/creator-profile-context";
 import { creatorApi } from "@/lib/creator-api";
 
 export function CollabWorkspace({ id }: { id: string }) {
-  const { inquiries } = useCurrentCreator();
-  const matchedInquiry = inquiries.find((i) => i.id === id);
+  const { inquiries, loading: inquiriesLoading, refreshInquiries } = useCurrentCreator();
+  const matchedInquiry = inquiries.find((i) => i.id === id) || null;
 
   const collab = useMemo(() => {
-    const existing = collaborations.find((c) => c.id === id);
-    if (existing) return existing;
-    if (matchedInquiry) {
-      const validDate =
-        matchedInquiry.date && !isNaN(new Date(matchedInquiry.date).getTime())
-          ? matchedInquiry.date
-          : new Date(Date.now() + 14 * 864e5).toISOString().split("T")[0];
-      return {
-        id: matchedInquiry.id,
-        brand: matchedInquiry.business,
-        campaign: matchedInquiry.campaign,
-        deliverables: "Standard sponsored partnership deliverables",
-        dueDate: validDate,
-        currentStep: matchedInquiry.status === "Accepted" ? 1 : 0,
-        source: { type: "inquiry" as const, id: matchedInquiry.id },
-        messages: [] as CollabMessage[],
-      };
-    }
-    return null;
-  }, [id, matchedInquiry]);
+    if (!matchedInquiry) return null;
+    const validDate =
+      matchedInquiry.date && !isNaN(new Date(matchedInquiry.date).getTime())
+        ? matchedInquiry.date
+        : new Date(Date.now() + 14 * 864e5).toISOString().split("T")[0] || "";
+    return {
+      id: matchedInquiry.id,
+      brand: matchedInquiry.business,
+      campaign: matchedInquiry.campaign,
+      deliverables: "Sponsored collaboration deliverables",
+      dueDate: validDate,
+      currentStep: matchedInquiry.status === "Accepted" ? 2 : 0,
+      messages: [] as CollabMessage[],
+    };
+  }, [matchedInquiry]);
 
   const [days, setDays] = useState<number | null>(null);
   const [file, setFile] = useState<{ name: string; url: string; video: boolean } | null>(null);
-  const [step, setStep] = useState(collab?.currentStep ?? 0);
+  const [uploadingDraft, setUploadingDraft] = useState(false);
+  const [submittingDraft, setSubmittingDraft] = useState(false);
+  const [publishingLive, setPublishingLive] = useState(false);
+  const [step, setStep] = useState(0);
   const [liveUrl, setLiveUrl] = useState("");
   const [caption, setCaption] = useState("");
   const [chat, setChat] = useState(false);
-  const [msgs, setMsgs] = useState<CollabMessage[]>(collab?.messages ?? []);
+  const [msgs, setMsgs] = useState<CollabMessage[]>([]);
   const [draft, setDraft] = useState("");
   const chatContainerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (!matchedInquiry || !chat) return;
+    if (collab) {
+      setStep((prev) => Math.max(prev, collab.currentStep));
+    }
+  }, [collab]);
+
+  useEffect(() => {
+    if (!matchedInquiry) return;
     let cancelled = false;
     creatorApi
       .getInquiryMessages(matchedInquiry.id)
       .then((data: any) => {
         if (cancelled) return;
         const list = Array.isArray(data) ? data : (data?.results ?? []);
-        if (list.length > 0) {
-          setMsgs(
-            list.map((m: any) => ({
-              id: m.id,
-              from:
-                (m.is_me ?? m.is_from_creator ?? (!m.is_from_business && !m.is_from_brand))
-                  ? "creator"
-                  : "brand",
-              text: m.body,
-              time: m.created_at
-                ? new Date(m.created_at).toLocaleTimeString([], {
-                    hour: "2-digit",
-                    minute: "2-digit",
-                  })
-                : "Recently",
-              revision: undefined,
-            })),
-          );
+        const mapped: CollabMessage[] = list.map((m: any) => ({
+          id: m.id,
+          from:
+            (m.is_me ?? m.is_from_creator ?? (!m.is_from_business && !m.is_from_brand))
+              ? "creator"
+              : "brand",
+          text: m.body,
+          time: m.created_at
+            ? new Date(m.created_at).toLocaleTimeString([], {
+                hour: "2-digit",
+                minute: "2-digit",
+              })
+            : "Recently",
+        }));
+        setMsgs(mapped);
+        // Derive milestone step from persisted messages
+        const hasLive = mapped.some((m) => m.text.startsWith("Live post published:"));
+        const hasDraft = mapped.some((m) => m.text.startsWith("Draft uploaded:"));
+        if (hasLive) {
+          setStep(5);
+        } else if (hasDraft) {
+          setStep((prev) => Math.max(prev, 3));
         }
       })
       .catch(() => {});
@@ -89,12 +97,11 @@ export function CollabWorkspace({ id }: { id: string }) {
   }, [matchedInquiry?.id, chat]);
 
   useEffect(() => {
-    if (chat) {
-      if (chatContainerRef.current) {
-        chatContainerRef.current.scrollTop = chatContainerRef.current.scrollHeight;
-      }
+    if (chat && chatContainerRef.current) {
+      chatContainerRef.current.scrollTop = chatContainerRef.current.scrollHeight;
     }
   }, [msgs.length, chat]);
+
   useEffect(() => {
     if (collab?.dueDate) {
       const parsed = new Date(collab.dueDate).getTime();
@@ -106,20 +113,118 @@ export function CollabWorkspace({ id }: { id: string }) {
     }
   }, [collab]);
 
-  if (!collab)
+  const handleDraftFileSelected = async (selectedFile: File) => {
+    const isVideo =
+      selectedFile.type.startsWith("video/") || /\.(mp4|webm|mov|m4v)$/i.test(selectedFile.name);
+    setUploadingDraft(true);
+    try {
+      const res = await creatorApi.uploadMedia(selectedFile, isVideo ? "VIDEO" : "IMAGE");
+      if (!res?.url) {
+        toast.error("Upload failed: no media URL returned.");
+        return;
+      }
+      setFile({
+        name: selectedFile.name,
+        url: res.url,
+        video: isVideo,
+      });
+      toast.success("Draft media uploaded!");
+    } catch (err: any) {
+      toast.error(err?.response?.data?.detail || "Failed to upload draft media.");
+    } finally {
+      setUploadingDraft(false);
+    }
+  };
+
+  const handleSubmitDraft = async () => {
+    if (!matchedInquiry || !file) return;
+    setSubmittingDraft(true);
+    try {
+      const resolvedUrl = resolveMediaUrl(file.url) || file.url;
+      const bodyParts = [`Draft uploaded: ${file.name}`, `Preview: ${resolvedUrl}`];
+      if (caption.trim()) {
+        bodyParts.push(`Notes: ${caption.trim()}`);
+      }
+      const messageBody = bodyParts.join("\n");
+      await creatorApi.sendInquiryReply(matchedInquiry.id, { body: messageBody });
+      setStep(3);
+      setMsgs((m) => [
+        ...m,
+        {
+          id: `m-${Date.now()}`,
+          from: "creator",
+          text: messageBody,
+          time: "Just now",
+          revision: "In review",
+        },
+      ]);
+      void refreshInquiries();
+      toast.success("Draft submitted to brand thread for review!");
+    } catch (err: any) {
+      toast.error(err?.response?.data?.detail || "Failed to submit draft.");
+    } finally {
+      setSubmittingDraft(false);
+    }
+  };
+
+  const handlePublishLive = async () => {
+    if (!matchedInquiry) return;
+    const trimmed = liveUrl.trim();
+    if (!trimmed || (!trimmed.startsWith("https://") && !trimmed.startsWith("http://"))) {
+      toast.error("Please enter the published post URL (starting with https://).");
+      return;
+    }
+
+    setPublishingLive(true);
+    try {
+      const messageBody = `Live post published: ${trimmed}`;
+      await creatorApi.sendInquiryReply(matchedInquiry.id, { body: messageBody });
+      setStep(5);
+      setMsgs((m) => [
+        ...m,
+        {
+          id: `m-${Date.now()}`,
+          from: "creator",
+          text: messageBody,
+          time: "Just now",
+          revision: "Approved",
+        },
+      ]);
+      void refreshInquiries();
+      toast.success("Published Live milestone recorded and shared with the brand!");
+    } catch (err: any) {
+      toast.error(err?.response?.data?.detail || "Failed to submit live URL.");
+    } finally {
+      setPublishingLive(false);
+    }
+  };
+
+  if (inquiriesLoading && !collab) {
+    return (
+      <div className="creator-card p-10 text-center">
+        <span className="mx-auto block size-8 animate-spin rounded-full border-2 border-coral border-t-transparent" />
+      </div>
+    );
+  }
+
+  if (!collab || !matchedInquiry) {
     return (
       <div className="creator-card p-10 text-center">
         <h2 className="font-display text-3xl">Collaboration not found</h2>
+        <p className="mt-2 text-sm text-muted-foreground">
+          This collaboration workspace is linked to an accepted brand inquiry.
+        </p>
         <Button asChild className="mt-5">
           <Link to="/inquiries">Back to inquiries</Link>
         </Button>
       </div>
     );
+  }
 
   return (
     <div className="space-y-6">
       <Link
-        to={collab.source.type === "inquiry" ? "/inquiries" : "/opportunities"}
+        to="/inquiries"
         className="inline-flex items-center gap-1 text-xs font-bold text-muted-foreground hover:text-foreground"
       >
         <ArrowLeft className="size-3" />
@@ -140,7 +245,7 @@ export function CollabWorkspace({ id }: { id: string }) {
           >
             <Clock className="size-3" />
             {days === null
-              ? "Due " + collab.dueDate
+              ? `Due ${collab.dueDate}`
               : days < 0
                 ? `${-days} days overdue`
                 : `Due in ${days} days`}
@@ -180,42 +285,6 @@ export function CollabWorkspace({ id }: { id: string }) {
         ))}
       </ol>
 
-      {step === 3 && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-coral/30 bg-coral-soft/40 p-4">
-          <div>
-            <p className="font-extrabold text-sm text-coral">
-              Milestone 4 Active: Waiting on Brand Feedback
-            </p>
-            <p className="text-xs text-muted-foreground mt-0.5">
-              Once brand approves or if you already posted the deliverables live, click to complete
-              Milestone 5 (Published Live).
-            </p>
-          </div>
-          <Button
-            size="sm"
-            className="rounded-xl font-bold bg-coral hover:bg-coral/90 text-white shadow-soft"
-            onClick={() => {
-              const finalUrl = liveUrl.trim() || "https://instagram.com/reel/live-collab-post";
-              setLiveUrl(finalUrl);
-              setStep(5);
-              setMsgs((m) => [
-                ...m,
-                {
-                  id: `m${m.length + 1}`,
-                  from: "creator",
-                  text: `Live post published: ${finalUrl}`,
-                  time: "Just now",
-                  revision: "Approved",
-                },
-              ]);
-              toast.success("Published Live milestone completed! All 5 milestones verified.");
-            }}
-          >
-            <Check className="size-4 mr-1.5" /> Mark Published Live & Complete
-          </Button>
-        </div>
-      )}
-
       <section className="creator-card space-y-4 p-5 sm:p-6">
         <div className="flex items-center justify-between">
           <h3 className="text-lg font-extrabold">Deliverables</h3>
@@ -231,30 +300,34 @@ export function CollabWorkspace({ id }: { id: string }) {
             <div className="flex items-center gap-2 text-teal font-extrabold text-sm">
               <Check className="size-5" /> All 5 Milestones Completed & Published Live!
             </div>
-            <p className="text-xs text-muted-foreground">
-              Your campaign deliverables have been approved and published. Live Post URL:{" "}
-              <a
-                href={
-                  liveUrl.startsWith("http") ? liveUrl : `https://${liveUrl || "instagram.com"}`
-                }
-                target="_blank"
-                rel="noreferrer"
-                className="font-bold underline text-foreground"
-              >
-                {liveUrl || "https://instagram.com/reel/verified"}
-              </a>
-            </p>
+            {liveUrl && (
+              <p className="text-xs text-muted-foreground">
+                Live Post URL:{" "}
+                <a
+                  href={liveUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="font-bold underline text-foreground"
+                >
+                  {liveUrl}
+                </a>
+              </p>
+            )}
           </div>
         ) : (
           <>
             {file ? (
               <div className="relative overflow-hidden rounded-md bg-muted">
                 {file.video ? (
-                  <video src={file.url} controls className="max-h-60 w-full" />
+                  <video
+                    src={resolveMediaUrl(file.url) || file.url}
+                    controls
+                    className="max-h-60 w-full"
+                  />
                 ) : (
                   <div className="flex justify-center bg-muted/40 p-2">
                     <img
-                      src={file.url}
+                      src={resolveMediaUrl(file.url) || file.url}
                       alt="Draft preview"
                       className="max-h-60 w-auto rounded-lg object-contain shadow-sm"
                     />
@@ -270,15 +343,13 @@ export function CollabWorkspace({ id }: { id: string }) {
                 </div>
               </div>
             ) : (
-              <DropZone
-                onFile={(f) =>
-                  setFile({
-                    name: f.name,
-                    url: URL.createObjectURL(f),
-                    video: f.type.startsWith("video"),
-                  })
-                }
-              />
+              <DropZone disabled={uploadingDraft} onFile={(f) => void handleDraftFileSelected(f)} />
+            )}
+
+            {uploadingDraft && (
+              <p className="text-xs font-semibold text-muted-foreground">
+                Uploading draft media to server...
+              </p>
             )}
 
             <label className="grid gap-2 text-xs font-bold">
@@ -294,23 +365,10 @@ export function CollabWorkspace({ id }: { id: string }) {
 
             {step < 3 && (
               <Button
-                disabled={!file}
-                onClick={() => {
-                  setStep(3);
-                  setMsgs((m) => [
-                    ...m,
-                    {
-                      id: `m${m.length + 1}`,
-                      from: "creator",
-                      text: `Draft uploaded: ${file?.name}`,
-                      time: "Just now",
-                      revision: "In review",
-                    },
-                  ]);
-                  toast.success("Draft submitted for brand review!");
-                }}
+                disabled={!file || uploadingDraft || submittingDraft}
+                onClick={() => void handleSubmitDraft()}
               >
-                <Send /> Submit Draft for Review
+                <Send /> {submittingDraft ? "Submitting..." : "Submit Draft for Review"}
               </Button>
             )}
 
@@ -321,8 +379,8 @@ export function CollabWorkspace({ id }: { id: string }) {
                     Step 4 Active: Brand Feedback & Approval
                   </p>
                   <p className="text-xs text-muted-foreground mt-0.5">
-                    Draft is currently with {collab.brand}. Once approved, publish the final post on
-                    social media and submit the live URL below to complete Milestone 5.
+                    Draft is with {collab.brand}. Once approved, publish the post on social media
+                    and paste the live URL below to complete Milestone 5.
                   </p>
                 </div>
 
@@ -339,25 +397,11 @@ export function CollabWorkspace({ id }: { id: string }) {
                 <div className="flex flex-wrap items-center gap-2 pt-1">
                   <Button
                     className="rounded-xl text-xs font-semibold"
-                    onClick={() => {
-                      const finalUrl =
-                        liveUrl.trim() || "https://instagram.com/reel/live-collab-post";
-                      setLiveUrl(finalUrl);
-                      setStep(5);
-                      setMsgs((m) => [
-                        ...m,
-                        {
-                          id: `m${m.length + 1}`,
-                          from: "creator",
-                          text: `Live post published: ${finalUrl}`,
-                          time: "Just now",
-                          revision: "Approved",
-                        },
-                      ]);
-                      toast.success("Published Live milestone completed! All checkmarks verified.");
-                    }}
+                    disabled={publishingLive || !liveUrl.trim()}
+                    onClick={() => void handlePublishLive()}
                   >
-                    <Check className="size-3.5 mr-1" /> Publish Live & Complete Milestone
+                    <Check className="size-3.5 mr-1" />{" "}
+                    {publishingLive ? "Submitting..." : "Publish Live & Complete Milestone"}
                   </Button>
                 </div>
               </div>
@@ -418,16 +462,15 @@ export function CollabWorkspace({ id }: { id: string }) {
               if (!draft.trim()) return;
               const text = draft.trim();
               setDraft("");
-              setMsgs((m) => [
-                ...m,
-                { id: `m${Date.now()}`, from: "creator", text, time: "Just now" },
-              ]);
-              if (matchedInquiry) {
-                try {
-                  await creatorApi.sendInquiryReply(matchedInquiry.id, { body: text });
-                } catch {
-                  // Keep in local conversation list
-                }
+              try {
+                await creatorApi.sendInquiryReply(matchedInquiry.id, { body: text });
+                setMsgs((m) => [
+                  ...m,
+                  { id: `m${Date.now()}`, from: "creator", text, time: "Just now" },
+                ]);
+              } catch (err: any) {
+                setDraft(text);
+                toast.error(err?.response?.data?.detail || "Failed to send message.");
               }
             }}
           >

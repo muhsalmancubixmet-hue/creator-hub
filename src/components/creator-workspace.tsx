@@ -1,8 +1,13 @@
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
-import { Suspense, lazy, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { demoAuth } from "@/lib/demo-auth";
-import { creatorApi, type CreatorWebsiteData, type SocialAccountItem, type SocialPlatformItem } from "@/lib/creator-api";
+import { Suspense, lazy, useEffect, useMemo, useState, type ReactNode } from "react";
+import {
+  creatorApi,
+  type CreatorWebsiteData,
+  type SocialAccountItem,
+  type SocialPlatformItem,
+} from "@/lib/creator-api";
 import { authService } from "@/lib/auth-service";
+import { getMarketplaceUrl, getPublicDomain } from "@/lib/env";
 import {
   ComposeDialog,
   EditPortfolioDialog,
@@ -14,6 +19,7 @@ import {
 } from "@/components/workspace-extras";
 import {
   Activity,
+  AlertCircle,
   ArrowRight,
   BadgeCheck,
   Bell,
@@ -46,6 +52,7 @@ import {
   Pencil,
   Play,
   Plus,
+  RefreshCw,
   Search,
   Send,
   Settings,
@@ -134,15 +141,11 @@ import {
   type Place,
 } from "@/lib/platform-config";
 import {
-  collabFor,
-  socialAccounts,
-  notifications,
-} from "@/lib/creator-data";
-import {
   CreatorProfileProvider,
   useCurrentCreator,
   CreatorAvatar,
   CreatorCover,
+  resolveMediaUrl,
   type WorkspacePortfolioItem,
   type WorkspaceServiceItem,
   type WorkspaceOpportunityItem,
@@ -164,20 +167,22 @@ export function CreatorWorkspace({
   children?: ReactNode;
   applyCampaignId?: string;
 }) {
+  const navigate = useNavigate();
   const [authed, setAuthed] = useState(() =>
-    typeof window !== "undefined" ? demoAuth.isSignedIn() || authService.isAuthenticated() : false,
+    typeof window !== "undefined" ? authService.isAuthenticated() : false,
   );
 
   useEffect(() => {
     if (typeof window !== "undefined") {
-      const isSigned = demoAuth.isSignedIn() || authService.isAuthenticated();
+      const isSigned = authService.isAuthenticated();
       if (!isSigned) {
-        window.location.replace("/login");
+        authService.clearSession();
+        void navigate({ to: "/login", replace: true });
       } else {
         setAuthed(true);
       }
     }
-  }, []);
+  }, [navigate]);
 
   if (!authed) {
     return (
@@ -207,6 +212,7 @@ function CreatorWorkspaceLayout({
   children?: ReactNode;
   applyCampaignId?: string;
 }) {
+  const { error, refreshProfile } = useCurrentCreator();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [noticeOpen, setNoticeOpen] = useState(false);
@@ -221,6 +227,22 @@ function CreatorWorkspaceLayout({
           onNotices={() => setNoticeOpen(true)}
         />
         <main className="mx-auto max-w-[1440px] px-4 pb-28 pt-5 sm:px-6 lg:px-8 lg:pb-10 lg:pt-7">
+          {error && (
+            <div className="mb-5 creator-card border-destructive/40 bg-destructive/5 p-4 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2 text-xs font-semibold text-destructive">
+                <AlertCircle className="size-4 shrink-0" />
+                <span>{error}</span>
+              </div>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => void refreshProfile()}
+                className="gap-1.5 text-xs"
+              >
+                <RefreshCw className="size-3.5" /> Retry
+              </Button>
+            </div>
+          )}
           {page === "dashboard" && <Dashboard />}
           {page === "profile" && <ProfilePage />}
           {page === "social" && <SocialPage />}
@@ -352,6 +374,8 @@ function CreatorHeader({
   onNotices: () => void;
 }) {
   const { isDark, toggleTheme } = useThemeMode();
+  const { notifications } = useCurrentCreator();
+  const unreadCount = notifications.filter((n) => n.unread).length;
   return (
     <header className="sticky top-0 z-30 border-b bg-background/90 backdrop-blur-xl">
       <div className="grid h-[72px] grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 px-4 sm:px-6 lg:px-8">
@@ -404,7 +428,9 @@ function CreatorHeader({
             aria-label="Notifications"
           >
             <Bell />
-            <span className="absolute right-2 top-2 size-2 rounded-full bg-coral ring-2 ring-background" />
+            {unreadCount > 0 && (
+              <span className="absolute right-2 top-2 size-2 rounded-full bg-coral ring-2 ring-background" />
+            )}
           </Button>
           <ProfileMenu />
         </div>
@@ -415,11 +441,7 @@ function CreatorHeader({
 function ProfileMenu() {
   const { profile } = useCurrentCreator();
   const navigate = useNavigate();
-  const cleanHandle = (profile.handle || "ananya").replace(/^@/, "");
-  const marketplaceBase = (
-    (import.meta as any).env?.VITE_MARKETPLACE_URL || "http://localhost:8082"
-  ).replace(/\/+$/, "");
-  const publicCreatorUrl = `${marketplaceBase}/creator/${cleanHandle}`;
+  const cleanHandle = (profile.handle || "creator").replace(/^@/, "");
 
   const handleOpenPublic = () => {
     void authService.openMarketplaceWithSSO(`/creator/${cleanHandle}`);
@@ -460,9 +482,10 @@ function ProfileMenu() {
         <DropdownMenuSeparator />
         <DropdownMenuItem
           onSelect={() => {
-            authService.logout();
-            void navigate({ to: "/login", replace: true });
-            toast("Signed out");
+            void authService.logout().finally(() => {
+              toast("Signed out");
+              void navigate({ to: "/login", replace: true });
+            });
           }}
         >
           <ChevronLeft />
@@ -588,32 +611,13 @@ function NotificationsSheet({
   open: boolean;
   onOpenChange: (v: boolean) => void;
 }) {
-  const [liveList, setLiveList] = useState<any[]>([]);
-  const [read, setRead] = useState<string[]>([]);
+  const { notifications, refreshNotifications, markNotificationRead } = useCurrentCreator();
 
   useEffect(() => {
     if (open) {
-      creatorApi
-        .getNotifications()
-        .then((res: any) => {
-          const arr = Array.isArray(res) ? res : res?.results || [];
-          if (arr.length > 0) {
-            setLiveList(
-              arr.map((n: any) => ({
-                id: String(n.id),
-                title: n.title,
-                text: n.message,
-                time: n.created_at ? new Date(n.created_at).toLocaleString() : "Recent",
-                unread: !n.is_read,
-              })),
-            );
-          }
-        })
-        .catch(() => {});
+      void refreshNotifications();
     }
-  }, [open]);
-
-  const items = liveList.length > 0 ? liveList : notifications;
+  }, [open, refreshNotifications]);
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
@@ -623,30 +627,38 @@ function NotificationsSheet({
           <SheetDescription>What’s happening across your creator business.</SheetDescription>
         </SheetHeader>
         <div className="mt-6 space-y-2">
-          {items.map((n) => (
-            <button
-              key={n.id}
-              onClick={() => {
-                setRead((r) => [...r, n.id]);
-                creatorApi.markNotificationRead(n.id).catch(() => {});
-              }}
-              className={cn(
-                "w-full rounded-md border p-4 text-left transition-colors hover:bg-muted",
-                n.unread && !read.includes(n.id) && "border-coral/30 bg-coral-soft/50",
-              )}
-            >
-              <div className="flex gap-3">
-                <span className="mt-1 size-2 shrink-0 rounded-full bg-coral" />
-                <div>
-                  <p className="text-sm font-bold">{n.title}</p>
-                  <p className="mt-1 text-xs leading-5 text-muted-foreground">{n.text}</p>
-                  <p className="mt-2 text-[10px] font-bold uppercase text-muted-foreground">
-                    {n.time}
-                  </p>
+          {notifications.length === 0 ? (
+            <div className="rounded-md border border-dashed p-8 text-center text-xs text-muted-foreground">
+              No notifications yet. You are all caught up.
+            </div>
+          ) : (
+            notifications.map((n) => (
+              <button
+                key={n.id}
+                onClick={() => void markNotificationRead(n.id)}
+                className={cn(
+                  "w-full rounded-md border p-4 text-left transition-colors hover:bg-muted",
+                  n.unread && "border-coral/30 bg-coral-soft/50",
+                )}
+              >
+                <div className="flex gap-3">
+                  <span
+                    className={cn(
+                      "mt-1 size-2 shrink-0 rounded-full",
+                      n.unread ? "bg-coral" : "bg-muted-foreground/30",
+                    )}
+                  />
+                  <div>
+                    <p className="text-sm font-bold">{n.title}</p>
+                    <p className="mt-1 text-xs leading-5 text-muted-foreground">{n.text}</p>
+                    <p className="mt-2 text-[10px] font-bold uppercase text-muted-foreground">
+                      {n.time}
+                    </p>
+                  </div>
                 </div>
-              </div>
-            </button>
-          ))}
+              </button>
+            ))
+          )}
         </div>
       </SheetContent>
     </Sheet>
@@ -712,7 +724,10 @@ function ProfileCompletion() {
             <strong className="font-extrabold text-coral">{profile.completion}%</strong>
           </div>
           <Progress value={profile.completion} className="mb-3 h-2 bg-primary-foreground/15" />
-          <Button asChild className="w-full bg-coral text-primary-foreground hover:bg-coral/90 font-bold">
+          <Button
+            asChild
+            className="w-full bg-coral text-primary-foreground hover:bg-coral/90 font-bold"
+          >
             <Link to="/profile">
               Complete profile <ArrowRight />
             </Link>
@@ -724,46 +739,51 @@ function ProfileCompletion() {
 }
 
 function Dashboard() {
-  const { profile, opportunities, inquiries } = useCurrentCreator();
+  const navigate = useNavigate();
+  const { profile, website, socialAccounts, opportunities, inquiries } = useCurrentCreator();
   const [pitchStudioOpen, setPitchStudioOpen] = useState(false);
   const firstName = (profile.name || "Creator").split(" ")[0];
-  const isDemoUser = (profile.email || "").toLowerCase() === "ananya@influencers.com";
   const requestsCount = inquiries.length;
 
   const cleanHandle = (profile.handle || "creator").replace(/^@/, "");
-  const marketplaceBase = (
-    (import.meta as any).env?.VITE_MARKETPLACE_URL || "http://localhost:8082"
-  ).replace(/\/+$/, "");
-  const publicProfileUrl = `${marketplaceBase}/creator/${cleanHandle}`;
+  const marketplaceBase = getMarketplaceUrl();
+  const publicProfileUrl = marketplaceBase
+    ? `${marketplaceBase}/creator/${cleanHandle}`
+    : `/creator/${cleanHandle}`;
+
+  const websiteVisitors = website?.visitors_count ?? 0;
+  const totalSocialFollowers = socialAccounts.reduce(
+    (sum, acc) => sum + (acc.followers_count || 0),
+    0,
+  );
 
   const dynamicStats = [
     {
       label: "Profile views",
-      value: isDemoUser ? "24.8K" : profile.views_count?.toLocaleString() || "0",
-      change: isDemoUser ? "+18.2%" : "Live tracking active",
-      series: isDemoUser ? [18, 24, 22, 30, 27, 38, 42] : [6, 8, 7, 10, 9, 12, 14],
+      value: (profile.views_count ?? 0).toLocaleString(),
+      change: "Live tracking active",
+      series: [6, 8, 7, 10, 9, 12, Math.max(14, profile.views_count ?? 0)],
     },
     {
       label: "Website visitors",
-      value: isDemoUser ? "8,642" : "0",
-      change: isDemoUser ? "+12.4%" : "Publish Website to track",
-      series: isDemoUser ? [12, 18, 14, 24, 30, 28, 35] : [4, 6, 5, 7, 6, 8, 9],
+      value: websiteVisitors.toLocaleString(),
+      change: website?.is_published ? "Website live" : "Publish Website to track",
+      series: [4, 6, 5, 7, 6, 8, Math.max(9, websiteVisitors)],
     },
     {
       label: "Social followers",
-      value: isDemoUser ? "438K" : "0",
-      change: isDemoUser ? "+5.8%" : "Connect socials to sync",
-      series: isDemoUser ? [24, 25, 27, 29, 31, 34, 37] : [10, 12, 11, 13, 14, 15, 16],
+      value: formatFollowers(totalSocialFollowers),
+      change:
+        socialAccounts.length > 0
+          ? `${socialAccounts.length} connected`
+          : "Connect socials to sync",
+      series: [10, 12, 11, 13, 14, 15, Math.max(16, socialAccounts.length * 4)],
     },
     {
       label: "Collab requests",
-      value: isDemoUser ? "36" : String(requestsCount),
-      change: isDemoUser
-        ? "+8 this month"
-        : requestsCount > 0
-          ? `${requestsCount} active threads`
-          : "Share media kit to start",
-      series: isDemoUser ? [8, 14, 12, 19, 16, 24, 28] : [2, 4, 3, 5, 4, 6, Math.max(6, requestsCount * 5)],
+      value: String(requestsCount),
+      change: requestsCount > 0 ? `${requestsCount} active threads` : "Share media kit to start",
+      series: [2, 4, 3, 5, 4, 6, Math.max(6, requestsCount * 5)],
     },
   ];
 
@@ -772,7 +792,9 @@ function Dashboard() {
       {/* Hero Greeting + Quick Actions Dock */}
       <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
         <div className="grid gap-1">
-          <p className="text-xs font-extrabold uppercase tracking-wider text-coral">CREATOR STUDIO</p>
+          <p className="text-xs font-extrabold uppercase tracking-wider text-coral">
+            CREATOR STUDIO
+          </p>
           <h2 className="font-display text-3xl sm:text-4xl">Welcome back, {firstName}.</h2>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -832,7 +854,16 @@ function Dashboard() {
           {opportunities.length > 0 ? (
             <div className="grid gap-3 sm:grid-cols-2">
               {opportunities.slice(0, 2).map((o) => (
-                <CampaignCard key={o.id} item={o} />
+                <CampaignCard
+                  key={o.id}
+                  item={o}
+                  onApply={() =>
+                    void navigate({
+                      to: "/campaigns/$campaignId/apply",
+                      params: { campaignId: o.id },
+                    })
+                  }
+                />
               ))}
             </div>
           ) : (
@@ -904,43 +935,34 @@ function Dashboard() {
 }
 function getPortfolioOpenUrl(subdomain: string): string {
   const cleanSub = (subdomain || "creator").replace(/^@/, "").toLowerCase();
-  const publicDomain = ((import.meta as any).env?.VITE_PUBLIC_DOMAIN as string | undefined)?.trim();
-  const marketplaceBase = (
-    ((import.meta as any).env?.VITE_MARKETPLACE_URL as string | undefined) || "http://localhost:8082"
-  ).replace(/\/+$/, "");
+  const publicDomain = getPublicDomain();
+  const marketplaceBase = getMarketplaceUrl();
 
-  // In deployed production with configured public domain, link directly to {slug}.{domain};
-  // in local development use the reliable /site/{slug} fallback route.
-  if (publicDomain && !marketplaceBase.includes("localhost") && !marketplaceBase.includes("127.0.0.1")) {
+  if (
+    publicDomain &&
+    marketplaceBase &&
+    !marketplaceBase.includes("localhost") &&
+    !marketplaceBase.includes("127.0.0.1")
+  ) {
     return `https://${cleanSub}.${publicDomain}`;
   }
   return `${marketplaceBase}/site/${cleanSub}`;
 }
 
 function WebsitePrompt() {
-  const { profile } = useCurrentCreator();
-  const [site, setSite] = useState<CreatorWebsiteData | null>(null);
-
-  useEffect(() => {
-    creatorApi
-      .getWebsite()
-      .then((data) => {
-        if (data) setSite(data);
-      })
-      .catch(() => {});
-  }, []);
+  const { profile, website } = useCurrentCreator();
+  const site = website;
 
   const isLive = Boolean(
-    (site
+    site
       ? site.is_published && site.status !== "DRAFT" && site.status !== "SUSPENDED"
-      : profile.websiteStatus === "published"),
+      : profile.websiteStatus === "published",
   );
   const cleanHandle = (site?.subdomain || profile.handle || profile.name || "creator")
     .replace(/^@/, "")
     .toLowerCase()
     .replace(/[^a-z0-9-]/g, "");
-  const publicDomain =
-    ((import.meta as any).env?.VITE_PUBLIC_DOMAIN as string | undefined)?.trim() || "influencers.com";
+  const publicDomain = getPublicDomain();
   const displayDomain = `${cleanHandle}.${publicDomain}`;
   const liveTargetUrl = getPortfolioOpenUrl(cleanHandle);
 
@@ -1050,7 +1072,23 @@ function ProfilePreview({ locationOverride }: { locationOverride?: string } = {}
           <Button className="flex-1" asChild>
             <Link to="/profile">View Profile</Link>
           </Button>
-          <Button variant="outline" size="icon" onClick={() => toast.success("Public link copied")}>
+          <Button
+            variant="outline"
+            size="icon"
+            aria-label="Copy public profile link"
+            onClick={() => {
+              const rawUrl = profile.profileUrl || "/profile";
+              const fullUrl = rawUrl.startsWith("http")
+                ? rawUrl
+                : `${window.location.origin}${rawUrl.startsWith("/") ? "" : "/"}${rawUrl}`;
+              if (navigator?.clipboard?.writeText) {
+                void navigator.clipboard.writeText(fullUrl);
+                toast.success("Public link copied");
+              } else {
+                toast.info(fullUrl);
+              }
+            }}
+          >
             <Link2 />
           </Button>
         </div>
@@ -1070,7 +1108,6 @@ function Labeled({ label, children }: { label: string; children: ReactNode }) {
 
 function ProfilePage() {
   const { profile, refreshProfile } = useCurrentCreator();
-  const isDemo = demoAuth.isDemoUser();
   const [edit, setEdit] = useState(false);
   const avatar = useImagePicker(profile.photo || "", "AVATAR", (url) => {
     void creatorApi.updateProfile({ photo_url: url }).then(() => refreshProfile());
@@ -1085,7 +1122,23 @@ function ProfilePage() {
   const [bio, setBio] = useState(profile.bio);
   const [about, setAbout] = useState(profile.about);
   const [locationText, setLocationText] = useState(profile.location);
-  const [currency, setCurrency] = useState(profile.currency || "USD");
+  const [currentLocationText, setCurrentLocationText] = useState(profile.currentLocation);
+  const [remoteAvailable, setRemoteAvailable] = useState(profile.remoteAvailable);
+  const [travelAvailable, setTravelAvailable] = useState(profile.travelAvailable);
+  const [serviceAreas, setServiceAreas] = useState<string[]>(
+    profile.preferences?.availability?.service_areas || [],
+  );
+  const [creatorType, setCreatorType] = useState(
+    profile.preferences?.professional?.creator_type || profile.creatorType || "Content Creator",
+  );
+  const [experience, setExperience] = useState(profile.preferences?.professional?.experience || "");
+  const [previousCollabs, setPreviousCollabs] = useState(
+    profile.preferences?.professional?.previous_collaborations || "",
+  );
+  const [achievements, setAchievements] = useState(
+    profile.preferences?.professional?.achievements || "",
+  );
+  const [currency, setCurrency] = useState(profile.currency || "INR");
   const [categoriesList, setCategoriesList] = useState<string[]>(profile.categories || []);
   const [languagesText, setLanguagesText] = useState<string>(
     profile.languageCodes?.map((c) => languages.find((l) => l.code === c)?.name ?? c).join(", ") ||
@@ -1098,13 +1151,21 @@ function ProfilePage() {
     setBio(profile.bio);
     setAbout(profile.about);
     setLocationText(profile.location);
+    setCurrentLocationText(profile.currentLocation);
+    setRemoteAvailable(profile.remoteAvailable);
+    setTravelAvailable(profile.travelAvailable);
+    setServiceAreas(profile.preferences?.availability?.service_areas || []);
+    setCreatorType(
+      profile.preferences?.professional?.creator_type || profile.creatorType || "Content Creator",
+    );
+    setExperience(profile.preferences?.professional?.experience || "");
+    setPreviousCollabs(profile.preferences?.professional?.previous_collaborations || "");
+    setAchievements(profile.preferences?.professional?.achievements || "");
     if (profile.currency) setCurrency(profile.currency);
     if (profile.categories) setCategoriesList(profile.categories);
     if (profile.languageCodes && profile.languageCodes.length > 0) {
       setLanguagesText(
-        profile.languageCodes
-          .map((c) => languages.find((l) => l.code === c)?.name ?? c)
-          .join(", "),
+        profile.languageCodes.map((c) => languages.find((l) => l.code === c)?.name ?? c).join(", "),
       );
     }
   }, [profile]);
@@ -1115,15 +1176,29 @@ function ProfilePage() {
       await creatorApi.updateProfile({
         name: fullName,
         display_name: displayName,
-        bio: bio,
-        about: about,
+        bio,
+        about,
         location_text: locationText,
-        currency: currency,
+        ...(currentLocationText.trim() ? { current_location: currentLocationText.trim() } : {}),
+        remote_available: remoteAvailable,
+        travel_available: travelAvailable,
+        currency,
         categories: categoriesList,
         languages: languagesText
           .split(",")
           .map((s) => s.trim())
           .filter(Boolean),
+        preferences: {
+          professional: {
+            creator_type: creatorType.trim(),
+            experience: experience.trim(),
+            previous_collaborations: previousCollabs.trim(),
+            achievements: achievements.trim(),
+          },
+          availability: {
+            service_areas: serviceAreas,
+          },
+        },
       });
       toast.success("Profile saved to database!");
       await refreshProfile();
@@ -1207,7 +1282,18 @@ function ProfilePage() {
               <CategoryPicker categories={categoriesList} onChange={setCategoriesList} />
             </Labeled>
           </FormSection>
-          <LocationSection locationStr={locationText} onLocationChange={setLocationText} />
+          <LocationSection
+            locationStr={locationText}
+            onLocationChange={setLocationText}
+            currentLocationStr={currentLocationText}
+            onCurrentLocationChange={setCurrentLocationText}
+            remoteAvailable={remoteAvailable}
+            onRemoteChange={setRemoteAvailable}
+            travelAvailable={travelAvailable}
+            onTravelChange={setTravelAvailable}
+            serviceAreasList={serviceAreas}
+            onServiceAreasChange={setServiceAreas}
+          />
           <FormSection title="Media" desc="Photo and cover shown across your profile and website.">
             <div>
               <p className="mb-2 text-xs font-bold">Cover image</p>
@@ -1238,27 +1324,32 @@ function ProfilePage() {
             </Labeled>
             <div className="grid gap-4 sm:grid-cols-2">
               <Labeled label="Creator type">
-                <Input defaultValue={profile.creatorType || "Content Creator"} />
+                <Input
+                  value={creatorType}
+                  onChange={(e) => setCreatorType(e.target.value)}
+                  placeholder="e.g. Travel & Lifestyle Creator"
+                />
               </Labeled>
               <Labeled label="Experience">
                 <Input
-                  defaultValue={isDemo ? "6 years" : ""}
-                  placeholder={isDemo ? undefined : "e.g. 3 years"}
+                  value={experience}
+                  onChange={(e) => setExperience(e.target.value)}
+                  placeholder="e.g. 3 years"
                 />
               </Labeled>
             </div>
             <Labeled label="Previous collaborations">
               <Input
-                defaultValue={
-                  isDemo ? "Incredible India, Maya Weaves, Nila Kitchens, Cliff House" : ""
-                }
-                placeholder={isDemo ? undefined : "Notable brand sponsors and clients"}
+                value={previousCollabs}
+                onChange={(e) => setPreviousCollabs(e.target.value)}
+                placeholder="Notable brand sponsors and clients"
               />
             </Labeled>
             <Labeled label="Achievements">
               <Textarea
-                defaultValue={isDemo ? "Featured creator · Collab finalist" : ""}
-                placeholder={isDemo ? undefined : "Key recognitions, milestones, or awards"}
+                value={achievements}
+                onChange={(e) => setAchievements(e.target.value)}
+                placeholder="Key recognitions, milestones, or awards"
                 rows={2}
               />
             </Labeled>
@@ -1280,8 +1371,7 @@ function formatFollowers(count: number): string {
 }
 
 function SocialPage() {
-  const { profile } = useCurrentCreator();
-  const isDemo = (profile.email || "").toLowerCase() === "ananya@influencers.com";
+  const { profile, refreshSocialAccounts } = useCurrentCreator();
   const [request, setRequest] = useState(false);
   const [add, setAdd] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -1295,33 +1385,9 @@ function SocialPage() {
         creatorApi.getSocialAccounts().catch(() => []),
         creatorApi.getSocialPlatforms().catch(() => []),
       ]);
-      if (accs && accs.length > 0) {
-        setChannels(accs);
-      } else if (isDemo) {
-        // Fallback mockup representation if demo creator has no DB accounts seeded yet
-        setChannels(
-          socialAccounts.map((a) => ({
-            id: a.id,
-            platform: a.platform,
-            platform_name: a.platform,
-            platform_slug: a.platform.toLowerCase(),
-            platform_icon: a.platform,
-            platform_color: "#1f9e96",
-            username: a.username,
-            profile_url: `https://${a.platform.toLowerCase()}.com/${a.username.replace("@", "")}`,
-            followers_count:
-              parseInt(a.followers.replace(/[^0-9]/g, "")) * (a.followers.includes("K") ? 1000 : 1),
-            following_count:
-              parseInt(a.following.replace(/[^0-9]/g, "")) * (a.following.includes("K") ? 1000 : 1),
-            engagement_rate: a.engagement,
-            is_verified: a.verified,
-            created_at: new Date().toISOString(),
-          })),
-        );
-      } else {
-        setChannels([]);
-      }
-      setPlatforms(plats || []);
+      setChannels(Array.isArray(accs) ? accs : []);
+      setPlatforms(Array.isArray(plats) ? plats : []);
+      void refreshSocialAccounts();
     } catch {
       setChannels([]);
     } finally {
@@ -1330,7 +1396,7 @@ function SocialPage() {
   };
 
   useEffect(() => {
-    fetchChannels();
+    void fetchChannels();
   }, [profile.id]);
 
   const totalFollowersNum = useMemo(() => {
@@ -1839,18 +1905,60 @@ function PortfolioPage() {
   const { portfolio, refreshPortfolio } = useCurrentCreator();
   const [viewMode, setViewMode] = useState<"feed" | "legacy">("feed");
   const [reorder, setReorder] = useState(false);
+  const [savingOrder, setSavingOrder] = useState(false);
+  const [orderedItems, setOrderedItems] = useState<WorkspacePortfolioItem[]>(portfolio);
   const [selected, setSelected] = useState<WorkspacePortfolioItem | null>(null);
   const [add, setAdd] = useState(false);
   const [editing, setEditing] = useState<WorkspacePortfolioItem | null>(null);
   const [filter, setFilter] = useState("All work");
-  const [loading, setLoading] = useState(false);
 
-  const items = portfolio.filter(
+  useEffect(() => {
+    setOrderedItems(portfolio);
+  }, [portfolio]);
+
+  const moveItem = (index: number, delta: -1 | 1) => {
+    setOrderedItems((prev) => {
+      const target = index + delta;
+      if (target < 0 || target >= prev.length) return prev;
+      const copy = [...prev];
+      const current = copy[index];
+      const swapped = copy[target];
+      if (!current || !swapped) return prev;
+      copy[index] = swapped;
+      copy[target] = current;
+      return copy;
+    });
+  };
+
+  const handleToggleReorder = async () => {
+    if (!reorder) {
+      setOrderedItems(portfolio);
+      setReorder(true);
+      toast.info("Use the arrows on each item to adjust order, then click Save order.");
+      return;
+    }
+
+    setSavingOrder(true);
+    try {
+      await creatorApi.reorderPortfolio(
+        orderedItems.map((item, idx) => ({ id: item.id, order: idx })),
+      );
+      await refreshPortfolio();
+      setReorder(false);
+      toast.success("Portfolio order saved!");
+    } catch (err: any) {
+      toast.error(err?.response?.data?.detail || "Failed to save portfolio order.");
+    } finally {
+      setSavingOrder(false);
+    }
+  };
+
+  const items = (reorder ? orderedItems : portfolio).filter(
     (p) =>
       filter === "All work" ||
-      p.category === filter ||
-      (filter === "Reels" && p.format === "Reel") ||
-      (filter === "Campaigns" && p.format === "Campaign"),
+      p.format.toLowerCase() === filter.toLowerCase() ||
+      (filter === "Reels" && p.format.toLowerCase() === "reel") ||
+      (filter === "Campaigns" && p.format.toLowerCase() === "campaign"),
   );
 
   return (
@@ -1875,13 +1983,11 @@ function PortfolioPage() {
             <>
               <Button
                 variant={reorder ? "secondary" : "outline"}
-                onClick={() => {
-                  setReorder(!reorder);
-                  toast.info(reorder ? "New order saved" : "Drag handles are now active");
-                }}
+                disabled={savingOrder || portfolio.length < 2}
+                onClick={() => void handleToggleReorder()}
               >
                 <Grid3X3 />
-                {reorder ? "Save order" : "Reorder"}
+                {savingOrder ? "Saving..." : reorder ? "Save order" : "Reorder"}
               </Button>
               <Button onClick={() => setAdd(true)}>
                 <Plus />
@@ -1896,7 +2002,7 @@ function PortfolioPage() {
       ) : (
         <>
           <div className="mb-5 flex gap-2 overflow-x-auto pb-1">
-            {["All work", "Reels", "Campaigns", "Travel", "Food", "Fashion"].map((x) => (
+            {["All work", "Reels", "Campaigns", "Video", "Editorial", "UGC"].map((x) => (
               <Button
                 key={x}
                 size="sm"
@@ -1907,10 +2013,13 @@ function PortfolioPage() {
               </Button>
             ))}
           </div>
-          {loading ? (
-            <GridSkeleton />
-          ) : items.length ? (
-            <PortfolioGrid items={items} onSelect={setSelected} reorder={reorder} />
+          {items.length ? (
+            <PortfolioGrid
+              items={items}
+              onSelect={setSelected}
+              reorder={reorder}
+              onMove={moveItem}
+            />
           ) : (
             <EmptyState
               title="Showcase your best work"
@@ -1940,59 +2049,110 @@ function PortfolioPage() {
     </div>
   );
 }
+function isVideoMedia(item: Pick<WorkspacePortfolioItem, "image" | "mediaType">): boolean {
+  return (
+    item.mediaType?.toUpperCase() === "VIDEO" ||
+    /\.(mp4|webm|mov|m4v)(\?|$)/i.test(item.image || "")
+  );
+}
 function PortfolioGrid({
   items,
   onSelect,
   reorder,
+  onMove,
 }: {
   items: WorkspacePortfolioItem[];
   onSelect: (x: WorkspacePortfolioItem) => void;
   reorder: boolean;
+  onMove?: (index: number, delta: -1 | 1) => void;
 }) {
   return (
     <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 sm:gap-4 xl:grid-cols-4">
-      {items.map((p, i) => (
-        <button
-          key={p.id}
-          onClick={() => onSelect(p)}
-          className={cn(
-            "group relative overflow-hidden rounded-md bg-muted text-left",
-            i === 0 && "sm:col-span-2 sm:row-span-2",
-            reorder && "cursor-grab ring-2 ring-coral/30",
-          )}
-        >
-          {p.image ? (
-            <img
-              src={p.image}
-              alt={p.title}
-              loading="lazy"
-              className={cn(
-                "aspect-square h-full w-full object-cover transition duration-500 group-hover:scale-[1.03]",
-                i === 0 && "sm:aspect-auto",
+      {items.map((p, i) => {
+        const resolvedUrl = resolveMediaUrl(p.image) || p.image;
+        const isVid = isVideoMedia(p);
+        return (
+          <div
+            key={p.id}
+            className={cn(
+              "group relative overflow-hidden rounded-md bg-muted text-left",
+              i === 0 && "sm:col-span-2 sm:row-span-2",
+              reorder && "ring-2 ring-coral/40",
+            )}
+          >
+            <button
+              type="button"
+              onClick={() => !reorder && onSelect(p)}
+              className="block h-full w-full text-left"
+            >
+              {resolvedUrl ? (
+                isVid ? (
+                  <video
+                    src={resolvedUrl}
+                    muted
+                    playsInline
+                    preload="metadata"
+                    className={cn(
+                      "aspect-square h-full w-full object-cover",
+                      i === 0 && "sm:aspect-auto",
+                    )}
+                  />
+                ) : (
+                  <img
+                    src={resolvedUrl}
+                    alt={p.title}
+                    loading="lazy"
+                    className={cn(
+                      "aspect-square h-full w-full object-cover transition duration-500 group-hover:scale-[1.03]",
+                      i === 0 && "sm:aspect-auto",
+                    )}
+                  />
+                )
+              ) : (
+                <div className="aspect-square h-full w-full bg-gradient-to-br from-primary/10 to-coral/15 flex items-center justify-center p-4 text-center">
+                  <span className="text-xs font-bold text-muted-foreground">{p.title}</span>
+                </div>
               )}
-            />
-          ) : (
-            <div className="aspect-square h-full w-full bg-gradient-to-br from-primary/10 to-coral/15 flex items-center justify-center p-4 text-center">
-              <span className="text-xs font-bold text-muted-foreground">{p.title}</span>
-            </div>
-          )}
-          <span className="absolute inset-0 bg-gradient-to-t from-primary/85 via-transparent to-transparent" />
-          <span className="absolute left-3 top-3">
-            <Badge tone="dark">{p.format}</Badge>
-          </span>
-          {reorder && (
-            <span className="absolute right-3 top-3 grid size-8 place-items-center rounded-md bg-card">
-              <Grid3X3 className="size-4" />
-            </span>
-          )}
-          <span className="absolute inset-x-0 bottom-0 p-3 text-primary-foreground sm:p-4">
-            <strong className="block text-sm sm:text-base">{p.title}</strong>
-            <span className="mt-1 hidden text-xs text-primary-foreground/70 sm:block">
-              {p.brand} · {p.views} views
-            </span>
-          </span>
-        </button>
-      ))}
+              <span className="absolute inset-0 bg-gradient-to-t from-primary/85 via-transparent to-transparent" />
+              <span className="absolute left-3 top-3">
+                <Badge tone="dark">{p.format}</Badge>
+              </span>
+              <span className="absolute inset-x-0 bottom-0 p-3 text-primary-foreground sm:p-4">
+                <strong className="block text-sm sm:text-base">{p.title}</strong>
+                <span className="mt-1 hidden text-xs text-primary-foreground/70 sm:block">
+                  {p.brand} · {p.views} views
+                </span>
+              </span>
+            </button>
+            {reorder && (
+              <div className="absolute right-2 top-2 flex items-center gap-1">
+                <Button
+                  type="button"
+                  size="icon"
+                  variant="secondary"
+                  className="size-7"
+                  disabled={i === 0}
+                  aria-label={`Move ${p.title} earlier`}
+                  onClick={() => onMove?.(i, -1)}
+                >
+                  <ChevronLeft className="size-4" />
+                </Button>
+                <Button
+                  type="button"
+                  size="icon"
+                  variant="secondary"
+                  className="size-7"
+                  disabled={i === items.length - 1}
+                  aria-label={`Move ${p.title} later`}
+                  onClick={() => onMove?.(i, 1)}
+                >
+                  <ChevronRight className="size-4" />
+                </Button>
+              </div>
+            )}
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -2007,17 +2167,28 @@ function PortfolioPreview({
   onEdit: (i: WorkspacePortfolioItem) => void;
   onDeleted?: () => void;
 }) {
+  const resolvedUrl = item ? resolveMediaUrl(item.image) || item.image : "";
+  const isVid = item ? isVideoMedia(item) : false;
   return (
     <Dialog open={!!item} onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="overflow-hidden p-0 sm:max-w-3xl">
         {item && (
           <div className="grid md:grid-cols-[1.15fr_.85fr]">
-            {item.image ? (
-              <img
-                src={item.image}
-                alt={item.title}
-                className="h-full max-h-[70vh] w-full object-cover"
-              />
+            {resolvedUrl ? (
+              isVid ? (
+                <video
+                  src={resolvedUrl}
+                  controls
+                  playsInline
+                  className="h-full max-h-[70vh] w-full bg-black object-contain"
+                />
+              ) : (
+                <img
+                  src={resolvedUrl}
+                  alt={item.title}
+                  className="h-full max-h-[70vh] w-full object-cover"
+                />
+              )
             ) : (
               <div className="h-full min-h-[300px] w-full bg-muted flex items-center justify-center p-6 text-center text-muted-foreground">
                 <span className="font-bold">{item.title}</span>
@@ -2027,7 +2198,7 @@ function PortfolioPreview({
               <Badge tone="coral">{item.format}</Badge>
               <h3 className="mt-4 font-display text-3xl">{item.title}</h3>
               <p className="mt-2 text-sm text-muted-foreground">
-                A high-performing {item.category.toLowerCase()} story created with {item.brand}.
+                {item.description || `Showcase piece created with ${item.brand}.`}
               </p>
               <div className="mt-6 space-y-3 border-y py-4 text-xs">
                 <p className="flex justify-between">
@@ -2083,10 +2254,15 @@ function AddPortfolio({
   onOpenChange: (v: boolean) => void;
   onAdded?: () => void;
 }) {
-  const img = useImagePicker("", "IMAGE");
+  const img = useImagePicker(
+    "",
+    "IMAGE",
+    undefined,
+    "image/*,video/mp4,video/webm,video/quicktime",
+  );
   const [title, setTitle] = useState("");
   const [brand, setBrand] = useState("");
-  const [cat, setCat] = useState("Travel");
+  const [formatTag, setFormatTag] = useState("Reel");
   const [date, setDate] = useState("");
   const [desc, setDesc] = useState("");
   const [saving, setSaving] = useState(false);
@@ -2097,11 +2273,11 @@ function AddPortfolio({
       return;
     }
     if (img.uploading) {
-      toast.error("Wait for the image upload to finish");
+      toast.error("Wait for the media upload to finish");
       return;
     }
-    if (img.src?.startsWith("blob:")) {
-      toast.error("Image upload did not finish. Replace the photo and try again.");
+    if (!img.src || img.src.startsWith("blob:")) {
+      toast.error("Please upload an image or video before adding to your portfolio.");
       return;
     }
     setSaving(true);
@@ -2109,18 +2285,22 @@ function AddPortfolio({
       await creatorApi.createPortfolioItem({
         title: title.trim(),
         brand_name: brand.trim() || "Brand Client",
-        format_tag: "Reel",
-        image: img.src || undefined,
-        media_url: img.src || "https://images.unsplash.com/photo-1507525428034-b723cf961d3e",
+        format_tag: formatTag,
+        media_type: img.isVideo ? "VIDEO" : formatTag === "Reel" ? "REEL" : "IMAGE",
+        image: img.src,
+        media_url: img.src,
         description: desc.trim(),
-        category: cat,
-        deliverable_date: date || undefined,
+        ...(date ? { deliverable_date: date } : {}),
       });
       toast.success("Portfolio item added to profile!");
+      setTitle("");
+      setBrand("");
+      setDate("");
+      setDesc("");
       onAdded?.();
       onOpenChange(false);
-    } catch {
-      toast.error("Could not add portfolio item. Please try again.");
+    } catch (err: any) {
+      toast.error(err?.response?.data?.detail || "Could not add portfolio item. Please try again.");
     } finally {
       setSaving(false);
     }
@@ -2135,7 +2315,11 @@ function AddPortfolio({
         </DialogHeader>
         <div className="relative h-32 overflow-hidden rounded-md border border-dashed bg-muted/50">
           {img.src ? (
-            <img src={img.src} alt="" className="h-full w-full object-cover" />
+            img.isVideo ? (
+              <video src={img.src} controls className="h-full w-full object-cover" />
+            ) : (
+              <img src={img.src} alt="" className="h-full w-full object-cover" />
+            )
           ) : (
             <button
               type="button"
@@ -2146,7 +2330,7 @@ function AddPortfolio({
                 <ImagePlus className="mx-auto mb-1 text-coral" />
                 <strong className="block text-xs">Upload media</strong>
                 <small className="text-[10px] text-muted-foreground">
-                  Images or video up to 200MB
+                  JPG, PNG, WebP or MP4/WebM/MOV video
                 </small>
               </span>
             </button>
@@ -2178,12 +2362,19 @@ function AddPortfolio({
               placeholder="Brand name"
             />
           </Labeled>
-          <Labeled label="Category">
-            <Input
-              value={cat}
-              onChange={(e) => setCat(e.target.value)}
-              placeholder="Travel, Food…"
-            />
+          <Labeled label="Format">
+            <Select value={formatTag} onValueChange={setFormatTag}>
+              <SelectTrigger>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {["Reel", "Campaign", "Video", "Editorial", "UGC"].map((f) => (
+                  <SelectItem key={f} value={f}>
+                    {f}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </Labeled>
           <Labeled label="Date">
             <Input value={date} onChange={(e) => setDate(e.target.value)} type="date" />
@@ -2197,7 +2388,7 @@ function AddPortfolio({
           />
         </Labeled>
         <DialogFooter>
-          <Button disabled={saving || img.uploading} onClick={handleAdd}>
+          <Button disabled={saving || img.uploading} onClick={() => void handleAdd()}>
             {saving ? "Saving..." : img.uploading ? "Uploading..." : "Add to portfolio"}
           </Button>
         </DialogFooter>
@@ -2207,12 +2398,12 @@ function AddPortfolio({
 }
 
 function ServicesPage() {
-  const { services, refreshServices } = useCurrentCreator();
+  const { profile, services, refreshServices } = useCurrentCreator();
   const [add, setAdd] = useState(false);
   const [sName, setSName] = useState("");
   const [sDesc, setSDesc] = useState("");
   const [sPrice, setSPrice] = useState("500");
-  const [sTurnaround, setSTurnaround] = useState("7–10 days");
+  const [sTurnaround, setSTurnaround] = useState("7");
   const [sDeliv, setSDeliv] = useState("1 video · 2 revisions");
   const [contactPrice, setContactPrice] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -2222,17 +2413,27 @@ function ServicesPage() {
       toast.error("Service name is required");
       return;
     }
+    const numericPrice = Number(sPrice);
+    if (!contactPrice && (!Number.isFinite(numericPrice) || numericPrice <= 0)) {
+      toast.error("Please enter a valid price greater than 0, or check Contact for Price.");
+      return;
+    }
     setSaving(true);
     try {
       await creatorApi.createService({
         name: sName.trim(),
         description: sDesc.trim(),
-        starting_price_cents: contactPrice ? 0 : Number(sPrice) * 100,
-        turnaround_days: parseInt(sTurnaround) || 7,
-        deliverables_spec: sDeliv.trim(),
-        is_active: !contactPrice,
+        starting_price_cents: contactPrice ? 0 : Math.round(numericPrice * 100),
+        currency: profile.currency || "INR",
+        turnaround_days: Math.max(1, parseInt(sTurnaround, 10) || 7),
+        deliverables_spec: sDeliv.trim() || "1 deliverable",
+        is_active: true,
+        is_contact_for_price: contactPrice,
       });
       toast.success("Service tier added successfully!");
+      setSName("");
+      setSDesc("");
+      setContactPrice(false);
       setAdd(false);
       void refreshServices();
     } catch (err: any) {
@@ -2338,6 +2539,10 @@ function ServiceCard({
   const [active, setActive] = useState(service.active);
   const [edit, setEdit] = useState(false);
 
+  useEffect(() => {
+    setActive(service.active);
+  }, [service.active]);
+
   const handleToggle = async (checked: boolean) => {
     setActive(checked);
     try {
@@ -2395,6 +2600,7 @@ function ServiceCard({
         </Button>
       </div>
       <EditServiceDialog
+        key={service.id}
         service={edit ? service : null}
         onClose={() => setEdit(false)}
         onSaved={onUpdated}
@@ -2445,8 +2651,7 @@ function WebsitePage() {
     .replace(/^@/, "")
     .toLowerCase()
     .replace(/[^a-z0-9-]/g, "");
-  const publicDomain =
-    ((import.meta as any).env?.VITE_PUBLIC_DOMAIN as string | undefined)?.trim() || "influencers.com";
+  const publicDomain = getPublicDomain();
   const canonicalUrl = `https://${cleanSub}.${publicDomain}`;
   const openUrl = getPortfolioOpenUrl(cleanSub);
   const isSuspended = website?.status === "SUSPENDED";
@@ -2509,7 +2714,10 @@ function WebsitePage() {
       <PageTop label="STANDARDIZED CREATOR PORTFOLIO">
         <div className="flex flex-wrap gap-2">
           {isPublished && (
-            <Button variant="outline" onClick={() => window.open(openUrl, "_blank", "noopener,noreferrer")}>
+            <Button
+              variant="outline"
+              onClick={() => window.open(openUrl, "_blank", "noopener,noreferrer")}
+            >
               <ExternalLink />
               View Website
             </Button>
@@ -2575,7 +2783,8 @@ function WebsitePage() {
               {isSuspended ? "SUSPENDED" : isPublished ? "PUBLISHED" : "DRAFT"}
             </Badge>
             <span className="text-xs text-muted-foreground">
-              Approx. views: <strong className="text-foreground">{website?.visitors_count ?? 0}</strong>
+              Approx. views:{" "}
+              <strong className="text-foreground">{website?.visitors_count ?? 0}</strong>
             </span>
           </div>
         </div>
@@ -2685,7 +2894,9 @@ function WebsitePage() {
             <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
               Standardized Portfolio Preview
             </span>
-            <span className="font-mono text-xs text-muted-foreground">{displayUrlPreview(cleanSub, publicDomain)}</span>
+            <span className="font-mono text-xs text-muted-foreground">
+              {displayUrlPreview(cleanSub, publicDomain)}
+            </span>
           </div>
           <div className="creator-card bg-muted p-3 sm:p-5">
             <WebsitePreview
@@ -2749,7 +2960,12 @@ function WebsitePreview({
             <p className="text-[9px] font-bold uppercase tracking-wider opacity-90">
               {profile.category.toUpperCase()} · {profile.location}
             </p>
-            <h3 className={cn("mt-1 font-display truncate", compact ? "text-2xl" : "text-2xl sm:text-4xl")}>
+            <h3
+              className={cn(
+                "mt-1 font-display truncate",
+                compact ? "text-2xl" : "text-2xl sm:text-4xl",
+              )}
+            >
               {displayTitle}
             </h3>
             <p className="mt-1 line-clamp-2 text-xs text-primary-foreground/85">{displayTagline}</p>
@@ -2765,14 +2981,26 @@ function WebsitePreview({
 
       <div className="grid grid-cols-3 gap-2 p-3">
         {items.length > 0 ? (
-          items.map((p) => (
-            <div key={p.id} className="overflow-hidden rounded-sm border bg-muted/40">
-              <img src={p.image} alt={p.title} className="aspect-square w-full object-cover" />
-              {!compact && (
-                <p className="truncate px-1.5 py-1 text-[10px] font-semibold">{p.title}</p>
-              )}
-            </div>
-          ))
+          items.map((p) => {
+            const mediaSrc = resolveMediaUrl(p.image) || p.image;
+            return (
+              <div key={p.id} className="overflow-hidden rounded-sm border bg-muted/40">
+                {isVideoMedia(p) ? (
+                  <video
+                    src={mediaSrc}
+                    muted
+                    playsInline
+                    className="aspect-square w-full bg-black object-cover"
+                  />
+                ) : (
+                  <img src={mediaSrc} alt={p.title} className="aspect-square w-full object-cover" />
+                )}
+                {!compact && (
+                  <p className="truncate px-1.5 py-1 text-[10px] font-semibold">{p.title}</p>
+                )}
+              </div>
+            );
+          })
         ) : (
           <div className="col-span-3 flex h-24 items-center justify-center rounded-sm border border-dashed text-xs text-muted-foreground">
             Add portfolio projects in the Portfolio tab to display them here
@@ -2797,7 +3025,8 @@ function WebsitePreview({
           )}
           {externalUrlOverride?.trim() && (
             <p className="text-[11px] text-muted-foreground truncate">
-              External Website: <span className="font-mono underline">{externalUrlOverride.trim()}</span>
+              External Website:{" "}
+              <span className="font-mono underline">{externalUrlOverride.trim()}</span>
             </p>
           )}
         </div>
@@ -2808,30 +3037,60 @@ function WebsitePreview({
 
 function MediaKitPage() {
   const { profile, refreshProfile } = useCurrentCreator();
-  const isDemo = demoAuth.isDemoUser();
   const [generating, setGenerating] = useState(false);
+  const [downloadingPdf, setDownloadingPdf] = useState(false);
 
   const handleShare = () => {
     const url = profile.profileUrl
       ? profile.profileUrl.startsWith("http")
         ? profile.profileUrl
-        : `https://${profile.profileUrl}`
+        : `${window.location.origin}${profile.profileUrl.startsWith("/") ? "" : "/"}${profile.profileUrl}`
       : typeof window !== "undefined"
         ? `${window.location.origin}/profile`
-        : "https://influencers.com";
-    if (navigator?.clipboard?.writeText) {
+        : "";
+    if (url && navigator?.clipboard?.writeText) {
       void navigator.clipboard.writeText(url);
       toast.success("Media kit share link copied to clipboard!");
-    } else {
+    } else if (url) {
       toast.info(`Public Link: ${url}`);
     }
   };
 
-  const handleDownloadPdf = () => {
-    toast.info("Preparing PDF print preview...");
-    setTimeout(() => {
-      window.print();
-    }, 300);
+  const handleDownloadPdf = async () => {
+    const slug = (profile.handle || "").replace(/^@/, "").trim();
+    if (!slug) {
+      toast.error("Please set a profile handle before generating your PDF media kit.");
+      return;
+    }
+    setDownloadingPdf(true);
+    try {
+      const res = await creatorApi.requestMediaKit(slug, {
+        requester_name: profile.name || profile.displayName || slug,
+        requester_email: profile.email || "creator@influencers.com",
+        company_name: "Creator Self-Export",
+      });
+      const resolvedUrl = resolveMediaUrl(res.download_url);
+      if (resolvedUrl) {
+        const link = document.createElement("a");
+        link.href = resolvedUrl;
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        link.download = `${slug}-media-kit.pdf`;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        toast.success("PDF Media Kit generated!");
+      } else {
+        toast.success(res.detail || "Media kit PDF generated.");
+      }
+    } catch (err: any) {
+      toast.error(
+        err?.response?.data?.detail ||
+          "Could not generate PDF media kit. Ensure your profile is active.",
+      );
+    } finally {
+      setDownloadingPdf(false);
+    }
   };
 
   const handlePreview = () => {
@@ -2839,8 +3098,6 @@ function MediaKitPage() {
     if (el) {
       el.scrollIntoView({ behavior: "smooth" });
       toast.info("Showing live media kit preview");
-    } else {
-      toast.info("Media kit preview ready");
     }
   };
 
@@ -2864,9 +3121,9 @@ function MediaKitPage() {
             <Eye />
             Preview Media Kit
           </Button>
-          <Button onClick={handleGenerate} disabled={generating}>
+          <Button onClick={() => void handleGenerate()} disabled={generating}>
             <WandSparkles />
-            {generating ? "Generating..." : "Generate Media Kit"}
+            {generating ? "Refreshing..." : "Refresh Media Kit"}
           </Button>
         </div>
       </PageTop>
@@ -2875,17 +3132,19 @@ function MediaKitPage() {
           <MediaKitPreview />
         </div>
         <div className="space-y-4">
-          <FormSection
-            title="Share your media kit"
-            desc={isDemo ? "Updated today at 10:22 AM" : "Ready to share with brands"}
-          >
+          <FormSection title="Share your media kit" desc="Ready to share with brands">
             <Button className="w-full" onClick={handleShare}>
               <Share2 />
               Share Media Kit
             </Button>
-            <Button variant="outline" className="w-full" onClick={handleDownloadPdf}>
+            <Button
+              variant="outline"
+              className="w-full"
+              disabled={downloadingPdf}
+              onClick={() => void handleDownloadPdf()}
+            >
               <Download />
-              Download PDF
+              {downloadingPdf ? "Generating PDF..." : "Download PDF"}
             </Button>
           </FormSection>
           <FormSection title="Included sections" desc="7 of 7 ready">
@@ -2911,45 +3170,54 @@ function MediaKitPage() {
 }
 
 function MediaKitPreview() {
-  const { profile, portfolio } = useCurrentCreator();
-  const isDemo = demoAuth.isDemoUser();
-  const reach = isDemo ? "438K" : "0";
-  const engagement = isDemo ? "5.4%" : "0.0%";
-  const audience = isDemo ? "72%" : "0%";
+  const { profile, portfolio, socialAccounts, services } = useCurrentCreator();
+  const totalReach = socialAccounts.reduce((sum, s) => sum + (s.followers_count || 0), 0);
+  const reach = formatFollowers(totalReach);
+  const engagement =
+    socialAccounts.length > 0
+      ? `${(
+          socialAccounts.reduce((sum, s) => {
+            const v =
+              typeof s.engagement_rate === "string"
+                ? parseFloat(s.engagement_rate)
+                : s.engagement_rate;
+            return sum + (isNaN(v) ? 0 : v);
+          }, 0) / socialAccounts.length
+        ).toFixed(1)}%`
+      : "0.0%";
   const items = portfolio.slice(0, 3);
+  const previousCollabs = profile.preferences?.professional?.previous_collaborations;
+
   return (
     <div className="creator-card overflow-hidden">
       <div className="grid min-h-[760px] md:grid-cols-[.75fr_1.25fr]">
         <div className="bg-primary p-7 text-primary-foreground">
-          <p className="text-xs font-bold text-coral">MEDIA KIT · 2026</p>
+          <p className="text-xs font-bold text-coral">MEDIA KIT</p>
           <CreatorAvatar
             src={profile.photo}
             name={profile.name}
             className="mt-10 aspect-[4/5] w-full rounded-md object-cover"
             fallbackClassName="text-5xl font-black"
           />
-          <h2 className="mt-6 font-display text-4xl">{profile.name}</h2>
+          <h2 className="mt-6 font-display text-4xl">{profile.name || "Creator"}</h2>
           <p className="mt-2 text-sm text-primary-foreground/60">{profile.category}</p>
           <div className="mt-8 space-y-4 border-t border-primary-foreground/15 pt-6 text-xs">
             <p>{profile.location}</p>
             <p>{profile.email}</p>
-            <p>{profile.profileUrl}</p>
+            <p className="break-all">{profile.profileUrl}</p>
           </div>
         </div>
         <div className="p-6 sm:p-9">
           <Badge tone="coral">CREATOR</Badge>
           <h3 className="mt-5 font-display text-3xl">
-            {isDemo
-              ? "Stories that turn a place into a feeling."
-              : profile.displayName
+            {profile.bio ||
+              (profile.displayName
                 ? `${profile.displayName}'s Creator Portfolio`
-                : "Stories rooted in authentic community."}
+                : "Stories rooted in authentic community.")}
           </h3>
           <p className="mt-4 text-sm leading-6 text-muted-foreground">
             {profile.about ||
-              (isDemo
-                ? ""
-                : "Welcome to my creator media kit. Available for selected brand partnerships and sponsorships.")}
+              "Welcome to my creator media kit. Available for selected brand partnerships and sponsorships."}
           </p>
           <div className="mt-8 grid grid-cols-3 gap-2 border-y py-5 text-center">
             <div>
@@ -2958,40 +3226,45 @@ function MediaKitPreview() {
             </div>
             <div>
               <strong className="text-xl">{engagement}</strong>
-              <p className="text-[9px] text-muted-foreground">ENGAGEMENT</p>
+              <p className="text-[9px] text-muted-foreground">AVG ENGAGEMENT</p>
             </div>
             <div>
-              <strong className="text-xl">{audience}</strong>
-              <p className="text-[9px] text-muted-foreground">AUDIENCE</p>
+              <strong className="text-xl">{services.length}</strong>
+              <p className="text-[9px] text-muted-foreground">RATE PACKAGES</p>
             </div>
           </div>
           <h4 className="mt-8 text-xs font-black uppercase">Selected work</h4>
           <div className="mt-3 grid grid-cols-3 gap-2">
             {items.length > 0 ? (
-              items.map((p) => (
-                <img
-                  key={p.id}
-                  src={p.image}
-                  alt=""
-                  className="aspect-[3/4] w-full rounded-sm object-cover"
-                />
-              ))
+              items.map((p) => {
+                const mediaSrc = resolveMediaUrl(p.image) || p.image;
+                return isVideoMedia(p) ? (
+                  <video
+                    key={p.id}
+                    src={mediaSrc}
+                    muted
+                    playsInline
+                    className="aspect-[3/4] w-full rounded-sm bg-black object-cover"
+                  />
+                ) : (
+                  <img
+                    key={p.id}
+                    src={mediaSrc}
+                    alt={p.title}
+                    className="aspect-[3/4] w-full rounded-sm object-cover"
+                  />
+                );
+              })
             ) : (
               <div className="col-span-3 flex h-24 items-center justify-center rounded-sm border border-dashed text-xs text-muted-foreground">
                 No portfolio items added yet.
               </div>
             )}
           </div>
-          <h4 className="mt-8 text-xs font-black uppercase">Trusted by</h4>
-          {isDemo ? (
-            <p className="mt-3 font-display text-xl text-muted-foreground">
-              Incredible Voyages · Maya Weaves · Nila Kitchens · Cliff House
-            </p>
-          ) : (
-            <p className="mt-3 text-sm text-muted-foreground">
-              Open for brand partnerships and sponsorships.
-            </p>
-          )}
+          <h4 className="mt-8 text-xs font-black uppercase">Collaborations</h4>
+          <p className="mt-3 text-sm text-muted-foreground">
+            {previousCollabs || "Open for brand partnerships and sponsorships."}
+          </p>
         </div>
       </div>
     </div>
@@ -3030,23 +3303,27 @@ function OpportunityApplyModal({
 
   const handleSubmit = async () => {
     if (!apply) return;
-    if (!pitch.trim()) {
-      toast.error("Pitch proposal cannot be empty");
+    const trimmedPitch = pitch.trim();
+    if (trimmedPitch.length < 10) {
+      toast.error("Pitch proposal must be at least 10 characters long.");
+      return;
+    }
+    const feeNumber = Number(fee);
+    if (!Number.isFinite(feeNumber) || feeNumber <= 0) {
+      toast.error("Please enter a valid proposed fee greater than 0.");
       return;
     }
     setSubmitting(true);
     try {
       await creatorApi.applyOpportunity(apply.id, {
-        proposed_fee_cents: Number(fee) * 100,
-        pitch_text: pitch.trim(),
+        proposed_fee_cents: Math.round(feeNumber * 100),
+        pitch_text: trimmedPitch,
       });
       toast.success("Application successfully submitted to brand!");
       onApplied?.();
       onClose();
     } catch (err: any) {
-      toast.error(
-        err?.response?.data?.detail || "Failed to submit application. Please try again.",
-      );
+      toast.error(err?.response?.data?.detail || "Failed to submit application. Please try again.");
     } finally {
       setSubmitting(false);
     }
@@ -3099,7 +3376,7 @@ function OpportunityApplyModal({
               <Textarea rows={5} value={pitch} onChange={(e) => setPitch(e.target.value)} />
             </div>
             <Labeled label={`Proposed fee (${apply.budget.currency})`}>
-              <Input value={fee} onChange={(e) => setFee(e.target.value)} />
+              <Input type="number" min={1} value={fee} onChange={(e) => setFee(e.target.value)} />
             </Labeled>
             <DialogFooter>
               <Button disabled={submitting} onClick={handleSubmit}>
@@ -3405,9 +3682,7 @@ function OpportunitiesPage({ initialApplyId }: { initialApplyId?: string } = {})
               )}
             >
               <Suspense
-                fallback={
-                  <div className="h-[420px] w-full animate-pulse bg-muted lg:h-[560px]" />
-                }
+                fallback={<div className="h-[420px] w-full animate-pulse bg-muted lg:h-[560px]" />}
               >
                 <LazyWorldMap
                   markers={markers}
@@ -3468,10 +3743,11 @@ function CampaignCard({
   onViewTrust,
 }: {
   item: WorkspaceOpportunityItem;
-  onApply?: () => void;
+  onApply: () => void;
   onViewTrust?: (business: string) => void;
 }) {
   const rep = getBrandReputation(item.business);
+  const hasRating = rep.reviewCount > 0 && rep.rating !== null;
   return (
     <div className="creator-card flex flex-col justify-between p-5 min-w-0">
       <div>
@@ -3491,11 +3767,15 @@ function CampaignCard({
                 onViewTrust?.(item.business);
               }}
               className="absolute bottom-2 left-3 rounded-md bg-black/75 px-2 py-0.5 text-[10px] font-bold text-white backdrop-blur-xs flex items-center gap-1 hover:bg-black transition cursor-pointer"
-              title="Click to view verified escrow rating"
+              title="Click to view brand reviews"
             >
               <span>{item.business}</span>
-              <Star className="size-2.5 fill-amber-400 text-amber-400" />
-              <span className="text-amber-400">{rep.rating}</span>
+              {hasRating && (
+                <>
+                  <Star className="size-2.5 fill-amber-400 text-amber-400" />
+                  <span className="text-amber-400">{rep.rating}</span>
+                </>
+              )}
             </button>
           </div>
         )}
@@ -3504,7 +3784,7 @@ function CampaignCard({
             type="button"
             onClick={() => onViewTrust?.(item.business)}
             className="grid size-11 place-items-center rounded-xl bg-teal-soft font-display text-xl text-teal shrink-0 hover:ring-2 hover:ring-teal transition cursor-pointer"
-            title="View verified brand reputation"
+            title="View brand profile"
           >
             {item.business.charAt(0)}
           </button>
@@ -3521,19 +3801,23 @@ function CampaignCard({
         </h3>
         <div className="flex items-center justify-between gap-2 mt-1">
           <p className="truncate text-xs text-muted-foreground">{item.business}</p>
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              onViewTrust?.(item.business);
-            }}
-            className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-500 hover:text-amber-600 transition hover:underline shrink-0 cursor-pointer"
-            title="View verified brand escrow rating and reviews"
-          >
-            <Star className="size-3 fill-amber-500 text-amber-500" />
-            <span>{rep.rating}</span>
-            <span className="text-[10px] text-teal font-semibold">({rep.reviewCount})</span>
-          </button>
+          {onViewTrust && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onViewTrust(item.business);
+              }}
+              className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-500 hover:text-amber-600 transition hover:underline shrink-0 cursor-pointer"
+              title="View brand reviews"
+            >
+              <Star className="size-3 fill-amber-500 text-amber-500" />
+              <span>{hasRating ? rep.rating : "Reviews"}</span>
+              {hasRating && (
+                <span className="text-[10px] text-teal font-semibold">({rep.reviewCount})</span>
+              )}
+            </button>
+          )}
         </div>
         <div className="mt-4 grid grid-cols-2 gap-3 border-y border-border/60 py-3 text-xs">
           <div className="min-w-0">
@@ -3561,21 +3845,14 @@ function CampaignCard({
           variant="outline"
           size="sm"
           className="flex-1 min-w-[110px] rounded-xl text-xs"
-          onClick={onApply || (() => toast.info(`${item.name} details opened`))}
+          onClick={onApply}
         >
           View Opportunity
         </Button>
-        {collabFor("opportunity", item.id) && (
-          <Button asChild variant="secondary" size="sm" className="rounded-xl text-xs">
-            <Link to="/collabs/$id" params={{ id: collabFor("opportunity", item.id)!.id }}>
-              Workspace
-            </Link>
-          </Button>
-        )}
         <Button
           size="sm"
           className="flex-1 min-w-[80px] rounded-xl text-xs font-semibold"
-          onClick={onApply || (() => toast.success("Application started"))}
+          onClick={onApply}
         >
           Apply
         </Button>
@@ -3585,6 +3862,7 @@ function CampaignCard({
 }
 
 function SettingsPage() {
+  const navigate = useNavigate();
   const { profile, refreshProfile } = useCurrentCreator();
   const [activeTab, setActiveTab] = useState("Account");
 
@@ -3802,9 +4080,8 @@ function SettingsPage() {
       await creatorApi.deleteAccount(deletePassword);
       toast.success("Your creator account has been deleted. Logging out...");
       setDanger(false);
-      setTimeout(() => {
-        authService.logout();
-      }, 1200);
+      await authService.logout();
+      void navigate({ to: "/login", replace: true });
     } catch (e: any) {
       toast.error(
         e?.response?.data?.detail ||
@@ -4374,45 +4651,110 @@ function CategoryPicker({
     </div>
   );
 }
+function toPlaceFromString(loc: string | undefined): Place | null {
+  if (!loc || loc === "Remote / Worldwide") return null;
+  const m = searchPlaces(loc);
+  const match = m[0];
+  if (match) return match;
+  const parts = loc.split(",").map((s) => s.trim());
+  return {
+    id: `loc_${loc}`,
+    name: parts[0] || loc,
+    ...(parts[1] ? { region: parts[1] } : {}),
+    level: "city",
+    country: parts[2] || "India",
+    countryCode: "IN",
+    lat: 0,
+    lng: 0,
+  };
+}
+
 function LocationSection({
   locationStr,
   onLocationChange,
-}: { locationStr?: string; onLocationChange?: (loc: string) => void } = {}) {
+  currentLocationStr,
+  onCurrentLocationChange,
+  remoteAvailable,
+  onRemoteChange,
+  travelAvailable,
+  onTravelChange,
+  serviceAreasList,
+  onServiceAreasChange,
+}: {
+  locationStr?: string;
+  onLocationChange?: (loc: string) => void;
+  currentLocationStr?: string;
+  onCurrentLocationChange?: (loc: string) => void;
+  remoteAvailable?: boolean;
+  onRemoteChange?: (val: boolean) => void;
+  travelAvailable?: boolean;
+  onTravelChange?: (val: boolean) => void;
+  serviceAreasList?: string[];
+  onServiceAreasChange?: (areas: string[]) => void;
+} = {}) {
   const { profile } = useCurrentCreator();
   const loc = locationStr !== undefined ? locationStr : profile.location;
-  const initPlace = useMemo<Place | null>(() => {
-    if (!loc || loc === "Remote / Worldwide") return null;
-    const m = searchPlaces(loc);
-    const match = m[0];
-    if (match) return match;
-    const parts = loc.split(",").map((s) => s.trim());
-    return {
-      id: "loc_custom",
-      name: parts[0] || loc,
-      ...(parts[1] ? { region: parts[1] } : {}),
-      level: "city",
-      country: parts[2] || "India",
-      countryCode: "IN",
-      lat: 0,
-      lng: 0,
-    };
-  }, [loc]);
+  const currLoc = currentLocationStr !== undefined ? currentLocationStr : profile.currentLocation;
+  const initPlace = useMemo<Place | null>(() => toPlaceFromString(loc), [loc]);
+  const initCurrentPlace = useMemo<Place | null>(() => toPlaceFromString(currLoc), [currLoc]);
   const [primary, setPrimary] = useState<Place | null>(initPlace);
-  const [current, setCurrent] = useState<Place | null>(initPlace);
-  const [areas, setAreas] = useState<Place[]>([]);
-  const [remote, setRemote] = useState(true);
-  const [travel, setTravel] = useState(true);
+  const [current, setCurrent] = useState<Place | null>(initCurrentPlace);
+  const [internalAreas, setInternalAreas] = useState<Place[]>([]);
+  const [internalRemote, setInternalRemote] = useState(profile.remoteAvailable);
+  const [internalTravel, setInternalTravel] = useState(profile.travelAvailable);
+
+  const remote = remoteAvailable !== undefined ? remoteAvailable : internalRemote;
+  const travel = travelAvailable !== undefined ? travelAvailable : internalTravel;
+  const areas: Place[] = useMemo(() => {
+    if (serviceAreasList !== undefined) {
+      return serviceAreasList.map((name, idx) => ({
+        id: `area_${idx}_${name}`,
+        name,
+        level: "city" as const,
+        country: "",
+        countryCode: "",
+        lat: 0,
+        lng: 0,
+      }));
+    }
+    return internalAreas;
+  }, [serviceAreasList, internalAreas]);
 
   useEffect(() => {
-    if (initPlace) {
-      setPrimary(initPlace);
-    }
+    setPrimary(initPlace);
   }, [initPlace]);
+
+  useEffect(() => {
+    setCurrent(initCurrentPlace);
+  }, [initCurrentPlace]);
 
   const handlePrimaryChange = (p: Place | null) => {
     setPrimary(p);
-    if (onLocationChange) {
-      onLocationChange(p ? placeLabel(p) : "Remote / Worldwide");
+    onLocationChange?.(p ? placeLabel(p) : "Remote / Worldwide");
+  };
+
+  const handleCurrentChange = (p: Place | null) => {
+    setCurrent(p);
+    onCurrentLocationChange?.(p ? placeLabel(p) : "");
+  };
+
+  const handleAddArea = (p: Place | null) => {
+    if (!p) return;
+    const label = placeLabel(p);
+    if (serviceAreasList !== undefined && onServiceAreasChange) {
+      if (!serviceAreasList.includes(label)) {
+        onServiceAreasChange([...serviceAreasList, label]);
+      }
+    } else {
+      setInternalAreas((x) => (x.some((y) => y.id === p.id) ? x : [...x, p]));
+    }
+  };
+
+  const handleRemoveArea = (area: Place) => {
+    if (serviceAreasList !== undefined && onServiceAreasChange) {
+      onServiceAreasChange(serviceAreasList.filter((name) => name !== area.name));
+    } else {
+      setInternalAreas((x) => x.filter((y) => y.id !== area.id));
     }
   };
 
@@ -4426,7 +4768,7 @@ function LocationSection({
           <LocationSearch value={primary} onChange={handlePrimaryChange} />
         </Labeled>
         <Labeled label="Current location">
-          <LocationSearch value={current} onChange={setCurrent} />
+          <LocationSearch value={current} onChange={handleCurrentChange} />
         </Labeled>
       </div>
       <div>
@@ -4441,7 +4783,7 @@ function LocationSection({
               <button
                 type="button"
                 aria-label={`Remove ${a.name}`}
-                onClick={() => setAreas((x) => x.filter((y) => y.id !== a.id))}
+                onClick={() => handleRemoveArea(a)}
               >
                 ×
               </button>
@@ -4456,7 +4798,7 @@ function LocationSection({
         <LocationSearch
           value={null}
           placeholder="Add a city or country you’ll work in…"
-          onChange={(p) => p && setAreas((x) => (x.some((y) => y.id === p.id) ? x : [...x, p]))}
+          onChange={handleAddArea}
         />
       </div>
       <div className="grid gap-3 sm:grid-cols-2">
@@ -4464,13 +4806,19 @@ function LocationSection({
           title="Remote collaborations"
           desc="Accept briefs from anywhere."
           checked={remote}
-          onChange={setRemote}
+          onChange={(v) => {
+            if (onRemoteChange) onRemoteChange(v);
+            else setInternalRemote(v);
+          }}
         />
         <SettingToggle
           title="Open to travel"
           desc="Brands can invite you on location."
           checked={travel}
-          onChange={setTravel}
+          onChange={(v) => {
+            if (onTravelChange) onTravelChange(v);
+            else setInternalTravel(v);
+          }}
         />
       </div>
     </FormSection>

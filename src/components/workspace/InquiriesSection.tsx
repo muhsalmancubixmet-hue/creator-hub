@@ -24,7 +24,6 @@ import { BrandTrustDialog } from "@/components/brand-trust-dialog";
 import { Badge, PageTop } from "@/components/workspace-shared";
 import { cn } from "@/lib/utils";
 import { creatorApi } from "@/lib/creator-api";
-import { collabFor } from "@/lib/creator-data";
 import { useCurrentCreator, type WorkspaceInquiryItem } from "@/lib/creator-profile-context";
 import { useInquirySocket } from "@/lib/use-inquiry-socket";
 import { getBrandReputation } from "@/data/brand-trust-data";
@@ -35,13 +34,10 @@ import {
 } from "@/lib/chat-smart-reply-engine";
 import { useCreatorSubscription } from "@/lib/creator-subscription";
 import { aiServiceAdapter } from "@/lib/ai-service-adapter";
-import {
-  detectContactLeakage,
-  reportFlaggedContactAttempt,
-} from "@/lib/contact-guard";
+import { detectContactLeakage, reportFlaggedContactAttempt } from "@/lib/contact-guard";
 
 export default function InquiriesSection() {
-  const { inquiries, refreshInquiries, markInquiryAsRead } = useCurrentCreator();
+  const { profile, inquiries, refreshInquiries, markInquiryAsRead } = useCurrentCreator();
   const [tab, setTab] = useState("All");
   const [searchQuery, setSearchQuery] = useState("");
   const [active, setActive] = useState<WorkspaceInquiryItem | null>(() => inquiries[0] ?? null);
@@ -72,6 +68,20 @@ export default function InquiriesSection() {
     return () => clearTimeout(t);
   }, [loading]);
 
+  const handleShareMediaKit = () => {
+    const shareUrl = profile.profileUrl
+      ? profile.profileUrl.startsWith("http")
+        ? profile.profileUrl
+        : `${window.location.origin}${profile.profileUrl.startsWith("/") ? "" : "/"}${profile.profileUrl}`
+      : `${window.location.origin}/media-kit`;
+    if (navigator?.clipboard?.writeText) {
+      void navigator.clipboard.writeText(shareUrl);
+      toast.success("Media kit share link copied to clipboard!");
+    } else {
+      toast.info(`Media kit link: ${shareUrl}`);
+    }
+  };
+
   if (inquiries.length === 0) {
     return (
       <div>
@@ -81,7 +91,7 @@ export default function InquiriesSection() {
           onSent={() => void refreshInquiries()}
         />
         <PageTop label="COLLABORATIONS, ORGANIZED">
-          <Button onClick={() => setCompose(true)}>
+          <Button onClick={() => setCompose(true)} disabled={inquiries.length === 0}>
             <Pencil />
             New message
           </Button>
@@ -90,7 +100,7 @@ export default function InquiriesSection() {
           title="Inbox zero"
           description="You have no active brand inquiries yet."
           actionLabel="Share Media Kit"
-          onAction={() => toast.success("Media kit share link copied to clipboard!")}
+          onAction={handleShareMediaKit}
         />
       </div>
     );
@@ -330,27 +340,14 @@ function Conversation({
     );
   }, [lastBrandMessage, inquiry?.business, inquiry?.campaign, inquiry?.budget]);
 
-  const { isPro, aiCredits, consumeAiCredit } = useCreatorSubscription();
+  const { isPro, aiCredits } = useCreatorSubscription();
   const [isPolishing, setIsPolishing] = useState(false);
 
   const handlePolishCue = async () => {
     if (!quickCue.trim()) return;
 
-    if (!isPro && aiCredits <= 0) {
-      toast.error(
-        "You have used all 5 free AI trial credits! Upgrade to Pro Creator for unlimited Gemini AI.",
-      );
-      return;
-    }
-
     setIsPolishing(true);
     try {
-      const allowed = consumeAiCredit();
-      if (!allowed) {
-        toast.error("Upgrade to Pro Creator to continue using AI!");
-        return;
-      }
-
       const res = await aiServiceAdapter.polishChatReply({
         brandName: inquiry?.business || "Brand",
         ...(inquiry?.campaign ? { campaignName: inquiry.campaign } : {}),
@@ -368,13 +365,19 @@ function Conversation({
       setShowCueBar(false);
 
       if (res.provider === "gemini" || res.provider === "backend-proxy") {
-        toast.success("✨ Polished with Google Gemini Flash!");
+        toast.success("Polished with AI Assistant!");
       } else {
         toast.success("AI polished your message!");
       }
     } catch (err: any) {
       if (err?.response?.status === 402) {
-        toast.error(err?.response?.data?.detail || "Free AI quota reached! Upgrade to Pro Creator.");
+        toast.error(
+          err?.response?.data?.detail || "Free AI quota reached! Upgrade to Pro Creator.",
+        );
+        return;
+      }
+      if (err?.response?.status === 429) {
+        toast.error("Too many AI requests. Please wait a moment and try again.");
         return;
       }
       const fallback = polishQuickCue(quickCue, inquiry?.business || "", lastBrandMessage);
@@ -386,10 +389,10 @@ function Conversation({
   };
 
   const messagesContainerRef = useRef<HTMLDivElement>(null);
-  const collab = inquiry ? collabFor("inquiry", inquiry.id) : null;
   const isAccepted = inquiry?.status?.toLowerCase() === "accepted";
   const isDeclined = inquiry?.status?.toLowerCase() === "declined";
   const isNegotiating = inquiry?.status?.toLowerCase() === "negotiating";
+  const brandRep = inquiry ? getBrandReputation(inquiry.business) : null;
 
   const token = typeof window !== "undefined" ? localStorage.getItem("access_token") : null;
 
@@ -562,13 +565,10 @@ function Conversation({
                 type="button"
                 onClick={() => setTrustOpen(true)}
                 className="inline-flex items-center gap-1 rounded-md bg-amber-500/10 px-2 py-0.5 text-[10px] font-bold text-amber-600 dark:text-amber-400 hover:bg-amber-500/20 transition cursor-pointer shrink-0"
-                title="Click to view verified escrow rating and creator reviews"
+                title="Click to view brand reviews"
               >
                 <Star className="size-2.5 fill-amber-500 text-amber-500" />
-                <span>{getBrandReputation(inquiry.business).rating}</span>
-                <span className="text-teal text-[9px] font-semibold hidden sm:inline">
-                  · Verified 🛡️
-                </span>
+                <span>{brandRep && brandRep.rating !== null ? brandRep.rating : "Unrated"}</span>
               </button>
             </div>
             <p className="truncate text-xs text-muted-foreground mt-0.5">
@@ -594,7 +594,7 @@ function Conversation({
             <Star className="size-3 fill-amber-500 text-amber-500" />
             Rate Brand
           </Button>
-          {(collab || isAccepted) && (
+          {isAccepted && (
             <Button asChild size="sm" variant="secondary">
               <Link to="/collabs/$id" params={{ id: inquiry.id }}>
                 Open workspace
@@ -697,7 +697,9 @@ function Conversation({
                   className="rounded-full bg-amber-500/10 hover:bg-amber-500/20 px-2 py-0.5 text-[9px] font-bold text-amber-600 dark:text-amber-400 flex items-center gap-1 transition"
                   title="Click to view subscription plans and unlock unlimited Gemini AI"
                 >
-                  <span>⚡ Free Trial ({aiCredits}/5 left)</span>
+                  <span>
+                    {aiCredits !== null ? `Free Trial (${aiCredits}/10 left)` : "Free AI Trial"}
+                  </span>
                   <span className="underline font-extrabold">Upgrade</span>
                 </Link>
               )}
@@ -826,11 +828,7 @@ function Conversation({
         </div>
       </div>
 
-      <BrandTrustDialog
-        brandName={inquiry.business}
-        open={trustOpen}
-        onOpenChange={setTrustOpen}
-      />
+      <BrandTrustDialog brandName={inquiry.business} open={trustOpen} onOpenChange={setTrustOpen} />
     </div>
   );
 }

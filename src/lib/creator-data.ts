@@ -41,8 +41,8 @@ export const creator = {
   languages: ["English", "Hindi", "Malayalam"],
   creatorType: "Lifestyle & Travel Creator",
   email: "hello@ananyaexplores.com",
-  profileUrl: "http://localhost:8082/creator/ananya",
-  websiteUrl: "http://localhost:8082/creator/ananya",
+  profileUrl: "/creator/ananya",
+  websiteUrl: "/creator/ananya",
 };
 
 export const stats = [

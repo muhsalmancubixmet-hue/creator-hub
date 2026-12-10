@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, useCallback } from "react";
+import { getWsBaseUrl } from "./env";
 
 export interface ChatMessagePayload {
   id: string;
@@ -21,19 +22,6 @@ interface UseInquirySocketOptions {
   onMessagesRead?: (readerId: string) => void;
   onTyping?: (data: { userId: string; senderName: string; isTyping: boolean }) => void;
   onError?: (error: { code?: string; detail: string }) => void;
-}
-
-function getWsBaseUrl(): string {
-  const envWs = (import.meta as any).env?.VITE_WS_URL;
-  if (envWs) {
-    return envWs.replace(/\/+$/, "");
-  }
-  if (typeof window !== "undefined") {
-    const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-    const host = window.location.hostname || "127.0.0.1";
-    return `${protocol}//${host}:8000`;
-  }
-  return "ws://127.0.0.1:8000";
 }
 
 export function useInquirySocket({
@@ -71,6 +59,10 @@ export function useInquirySocket({
     }
 
     const baseWs = getWsBaseUrl();
+    if (!baseWs) {
+      setIsConnected(false);
+      return;
+    }
     const wsUrl = `${baseWs}/ws/inquiries/${inquiryId}/`;
     // Secure token transport via Sec-WebSocket-Protocol (ADR-001)
     const ws = new WebSocket(wsUrl, ["bearer", token]);

@@ -1,19 +1,28 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { AlertCircle, ArrowLeft, CheckCircle2, Eye, EyeOff, Loader2, Sparkles } from "lucide-react";
+import {
+  AlertCircle,
+  ArrowLeft,
+  CheckCircle2,
+  Eye,
+  EyeOff,
+  KeyRound,
+  Loader2,
+  Sparkles,
+} from "lucide-react";
 import { toast } from "sonner";
+import coverHero from "@/assets/portfolio-backwaters.jpg";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { creator } from "@/lib/creator-data";
-import { demoAuth } from "@/lib/demo-auth";
 import { authService } from "@/lib/auth-service";
 import { creatorApi } from "@/lib/creator-api";
+import { getBusinessUrl } from "@/lib/env";
 
 function Shell({ title, sub, children }: { title: string; sub: string; children: ReactNode }) {
   return (
     <div className="grid min-h-screen bg-background lg:grid-cols-2">
       <div className="relative hidden overflow-hidden lg:block">
-        <img src={creator.cover} alt="" className="absolute inset-0 h-full w-full object-cover" />
+        <img src={coverHero} alt="" className="absolute inset-0 h-full w-full object-cover" />
         <div className="absolute inset-0 bg-gradient-to-t from-primary/90 via-primary/30 to-transparent" />
         <div className="absolute bottom-10 left-10 right-10 text-primary-foreground">
           <p className="font-display text-4xl leading-tight">
@@ -41,11 +50,10 @@ function Shell({ title, sub, children }: { title: string; sub: string; children:
   );
 }
 
-const BUSINESS_HUB_URL = (
-  (import.meta as any).env?.VITE_BUSINESS_HUB_URL || "http://localhost:8083"
-).replace(/\/+$/, "");
-
-function extractAuthError(err: any, genericFallback: string): {
+function extractAuthError(
+  err: any,
+  genericFallback: string,
+): {
   detail: string;
   accountPortal?: string | undefined;
   status?: number | undefined;
@@ -83,17 +91,33 @@ function extractAuthError(err: any, genericFallback: string): {
   return { detail: genericFallback, accountPortal, status: statusCode };
 }
 
+function getSafeRedirectPath(): string {
+  if (typeof window === "undefined") return "/";
+  const raw = new URLSearchParams(window.location.search).get("redirect") || "/";
+  if (!raw.startsWith("/") || raw.startsWith("//") || raw.startsWith("/login")) {
+    return "/";
+  }
+  return raw;
+}
+
 export function LoginPage() {
   const navigate = useNavigate();
+  const businessHubUrl = getBusinessUrl();
   const [loading, setLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [portalMismatch, setPortalMismatch] = useState<string | null>(null);
+  const [mfaChallenge, setMfaChallenge] = useState<{
+    mfaToken: string;
+    detail: string;
+    email: string;
+  } | null>(null);
+  const [otpCode, setOtpCode] = useState("");
 
   const handleLogin = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const f = new FormData(e.currentTarget);
-    const email = String(f.get("email")).trim();
-    const password = String(f.get("password"));
+    const email = String(f.get("email") || "").trim();
+    const password = String(f.get("password") || "");
 
     if (!email.includes("@") || !password) {
       toast.error("Please enter both email and password.");
@@ -103,10 +127,19 @@ export function LoginPage() {
     setPortalMismatch(null);
     setLoading(true);
     try {
-      await authService.login({ email, password });
-      demoAuth.signIn(email);
+      const result = await authService.login({ email, password });
+      if (result.mfaRequired) {
+        setMfaChallenge({
+          mfaToken: result.mfaToken,
+          detail: result.detail,
+          email,
+        });
+        setOtpCode("");
+        toast.info(result.detail);
+        return;
+      }
       toast.success("Welcome back!");
-      void navigate({ to: "/" });
+      void navigate({ to: getSafeRedirectPath() as any, replace: true });
     } catch (err: any) {
       const parsed = extractAuthError(err, "Invalid email or password.");
       if (
@@ -121,6 +154,78 @@ export function LoginPage() {
     }
   };
 
+  const handleMfaVerify = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (!mfaChallenge) return;
+    const cleanCode = otpCode.trim();
+    if (cleanCode.length < 6) {
+      toast.error("Please enter the 6-digit verification code sent to your email.");
+      return;
+    }
+
+    setLoading(true);
+    try {
+      await authService.verifyMfa(mfaChallenge.mfaToken, cleanCode);
+      toast.success("Two-step verification complete. Welcome back!");
+      void navigate({ to: getSafeRedirectPath() as any, replace: true });
+    } catch (err: any) {
+      const parsed = extractAuthError(err, "Invalid or expired verification code.");
+      toast.error(parsed.detail);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  if (mfaChallenge) {
+    return (
+      <Shell
+        title="Verify your sign-in"
+        sub={`Enter the 6-digit code sent to ${mfaChallenge.email}.`}
+      >
+        <form className="grid gap-4" onSubmit={handleMfaVerify}>
+          <div className="rounded-lg border border-border bg-muted/40 p-3 text-xs text-muted-foreground flex items-start gap-2">
+            <KeyRound className="size-4 shrink-0 text-coral mt-0.5" />
+            <span>{mfaChallenge.detail}</span>
+          </div>
+          <label className="grid gap-2 text-xs font-bold">
+            Verification Code
+            <Input
+              name="otp"
+              type="text"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              maxLength={12}
+              placeholder="6-digit code"
+              value={otpCode}
+              onChange={(e) => setOtpCode(e.target.value)}
+              required
+              autoFocus
+            />
+          </label>
+          <Button
+            type="submit"
+            className="w-full bg-coral font-bold text-primary-foreground hover:bg-coral/90"
+            disabled={loading}
+          >
+            {loading ? "Verifying..." : "Verify & Sign in"}
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            className="w-full text-xs"
+            disabled={loading}
+            onClick={() => {
+              setMfaChallenge(null);
+              setOtpCode("");
+            }}
+          >
+            <ArrowLeft className="size-3.5" /> Back to password sign in
+          </Button>
+        </form>
+      </Shell>
+    );
+  }
+
   return (
     <Shell title="Welcome back" sub="Sign in to your creator workspace.">
       <form className="grid gap-4" onSubmit={handleLogin}>
@@ -131,7 +236,7 @@ export function LoginPage() {
               <p className="leading-relaxed">{portalMismatch}</p>
             </div>
             <Button size="sm" variant="outline" className="w-full font-bold" asChild>
-              <a href={`${BUSINESS_HUB_URL}/login`}>Continue to Business Suite</a>
+              <a href={`${businessHubUrl}/login`}>Continue to Business Suite</a>
             </Button>
           </div>
         )}
@@ -142,10 +247,7 @@ export function LoginPage() {
         <div className="grid gap-2 text-xs font-bold">
           <div className="flex items-center justify-between">
             <label htmlFor="creator-login-password">Password</label>
-            <Link
-              to="/forgot-password"
-              className="font-semibold text-coral hover:underline"
-            >
+            <Link to="/forgot-password" className="font-semibold text-coral hover:underline">
               Forgot password?
             </Link>
           </div>
@@ -184,7 +286,7 @@ export function LoginPage() {
       </p>
       <p className="mt-2 text-center text-xs text-muted-foreground">
         Brand or business account?{" "}
-        <a href={`${BUSINESS_HUB_URL}/login`} className="font-semibold text-coral hover:underline">
+        <a href={`${businessHubUrl}/login`} className="font-semibold text-coral hover:underline">
           Sign in to Business Suite
         </a>
       </p>
@@ -200,8 +302,10 @@ export function SignupPage() {
   const handleSignup = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const f = new FormData(e.currentTarget);
-    const email = String(f.get("email")).trim();
-    const username = String(f.get("username")).trim().replace(/^@/, "");
+    const email = String(f.get("email") || "").trim();
+    const username = String(f.get("username") || "")
+      .trim()
+      .replace(/^@/, "");
 
     if (!email.includes("@") || !username) {
       toast.error("Please enter both email and username.");
@@ -236,7 +340,7 @@ export function SignupPage() {
             ? String(firstVal[0])
             : typeof firstVal === "string"
               ? firstVal
-              : JSON.stringify(data);
+              : "Please check your registration details.";
         }
       } else if (err.message) {
         errorMsg = err.message;
@@ -306,6 +410,7 @@ export function SignupPage() {
 }
 
 export function ForgotPasswordPage() {
+  const businessHubUrl = getBusinessUrl();
   const [email, setEmail] = useState("");
   const [loading, setLoading] = useState(false);
   const [sentTo, setSentTo] = useState<string | null>(null);
@@ -383,14 +488,17 @@ export function ForgotPasswordPage() {
         </form>
       )}
       <p className="mt-6 text-center text-xs text-muted-foreground">
-        <Link to="/login" className="inline-flex items-center gap-1 font-bold text-foreground hover:underline">
+        <Link
+          to="/login"
+          className="inline-flex items-center gap-1 font-bold text-foreground hover:underline"
+        >
           <ArrowLeft className="size-3.5" /> Back to Sign In
         </Link>
       </p>
       <p className="mt-2 text-center text-xs text-muted-foreground">
         Looking for Business Suite?{" "}
         <a
-          href={`${BUSINESS_HUB_URL}/forgot-password`}
+          href={`${businessHubUrl}/forgot-password`}
           className="font-semibold text-coral hover:underline"
         >
           Reset Business password
@@ -455,10 +563,7 @@ export function ResetPasswordPage() {
     setSubmitting(true);
     try {
       const res = await creatorApi.confirmPasswordReset(token, newPassword, confirmPassword);
-      if (typeof window !== "undefined") {
-        localStorage.removeItem("access_token");
-        localStorage.removeItem("refresh_token");
-      }
+      authService.clearSession();
       toast.success(res.detail || "Password updated! Please sign in.");
       void navigate({ to: "/login" });
     } catch (err: any) {
@@ -475,7 +580,10 @@ export function ResetPasswordPage() {
   };
 
   return (
-    <Shell title="Set new password" sub="Choose a strong password (min 8 characters) for your creator account.">
+    <Shell
+      title="Set new password"
+      sub="Choose a strong password (min 8 characters) for your creator account."
+    >
       {checking ? (
         <div className="creator-card flex flex-col items-center gap-3 p-8 text-center">
           <Loader2 className="size-7 animate-spin text-coral" />

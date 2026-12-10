@@ -7,7 +7,8 @@ export const Route = createFileRoute("/subscription")({
       { title: "Subscription & Plans — Influencers.com Creator Hub" },
       {
         name: "description",
-        content: "Upgrade to Pro Creator for Google Gemini AI Pitch Studio, live smart chat replies and verified privileges.",
+        content:
+          "Upgrade to Pro Creator for Google Gemini AI Pitch Studio, live smart chat replies and verified privileges.",
       },
       { property: "og:title", content: "Subscription & Plans — Influencers.com Creator Hub" },
       {

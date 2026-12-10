@@ -4,7 +4,6 @@ import { Loader2, CheckCircle2, AlertCircle, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { creatorApi } from "@/lib/creator-api";
-import { demoAuth } from "@/lib/demo-auth";
 
 export const Route = createFileRoute("/verify-email")({
   head: () => ({
@@ -43,43 +42,28 @@ function VerifyEmailPage() {
 
         if (!isMounted) return;
 
-        // Persist JWT session tokens
-        if (res.access) {
-          localStorage.setItem("access_token", res.access);
-        }
-        if (res.refresh) {
-          localStorage.setItem("refresh_token", res.refresh);
+        if (!res.access || !res.refresh) {
+          setStatus("error");
+          setErrorMessage("Verification succeeded, but no session tokens were returned.");
+          return;
         }
 
-        // Persist creator session context
-        const user = res.user || {};
-        demoAuth.signIn(user.email || "creator@influencers.com");
-
-        localStorage.setItem(
-          "influencers.creator-session",
-          JSON.stringify({
-            id: user.id,
-            email: user.email,
-            name: user.display_name || user.handle || "Creator",
-            handle: user.handle || "creator",
-            role: user.role || "CREATOR",
-            profile_id: user.profile_id,
-          }),
-        );
+        localStorage.setItem("access_token", res.access);
+        localStorage.setItem("refresh_token", res.refresh);
+        localStorage.removeItem("influencers.creator-session");
 
         setStatus("success");
         toast.success("Email verified! Welcome to your dashboard.");
 
-        // Seamless 1-click transition straight to creator dashboard
         setTimeout(() => {
-          void navigate({ to: "/" });
+          void navigate({ to: "/", replace: true });
         }, 1200);
       } catch (err: any) {
         if (!isMounted) return;
         const detail = err.response?.data?.detail;
         const msg =
           typeof detail === "object"
-            ? JSON.stringify(detail)
+            ? "Invalid or expired verification token."
             : detail || "Invalid or expired verification token.";
         setStatus("error");
         setErrorMessage(msg);

@@ -1,16 +1,32 @@
 import axios, { type AxiosError, type InternalAxiosRequestConfig } from "axios";
+import { getApiBaseUrl } from "./env";
 
-const resolveApiBase = (): string => {
-  let base =
-    (import.meta.env["VITE_API_BASE_URL"] as string) || "http://127.0.0.1:8000/api/v1";
-  base = base.trim().replace(/\/+$/, "");
-  if (!base.endsWith("/api/v1")) {
-    base = `${base}/api/v1`;
+const API_BASE_URL = getApiBaseUrl();
+
+const PUBLIC_PATHS = [
+  "/login",
+  "/signup",
+  "/verify-email",
+  "/revoke",
+  "/forgot-password",
+  "/reset-password",
+  "/sso-callback",
+];
+
+function clearAuthStorage(): void {
+  if (typeof window === "undefined") return;
+  localStorage.removeItem("access_token");
+  localStorage.removeItem("refresh_token");
+  localStorage.removeItem("influencers.creator-session");
+}
+
+function redirectToLoginIfNeeded(): void {
+  if (typeof window === "undefined") return;
+  const currentPath = window.location.pathname;
+  if (!PUBLIC_PATHS.some((path) => currentPath.startsWith(path))) {
+    window.location.href = `/login?redirect=${encodeURIComponent(currentPath)}`;
   }
-  return base;
-};
-
-const API_BASE_URL = resolveApiBase();
+}
 
 export const apiClient = axios.create({
   baseURL: API_BASE_URL,
@@ -65,19 +81,20 @@ apiClient.interceptors.response.use(
     if (error.response?.status === 401 && originalRequest && !originalRequest._retry) {
       const currentUrl = originalRequest.url || "";
       // Do not attempt refresh on auth endpoints to avoid loops
-      if (currentUrl.includes("/auth/token/") || currentUrl.includes("/auth/creator/register/")) {
+      if (
+        currentUrl.includes("/auth/token/") ||
+        currentUrl.includes("/auth/mfa/verify/") ||
+        currentUrl.includes("/auth/creator/register/") ||
+        currentUrl.includes("/auth/logout/")
+      ) {
         return Promise.reject(error);
       }
 
-      const refreshToken = localStorage.getItem("refresh_token");
+      const refreshToken =
+        typeof window !== "undefined" ? localStorage.getItem("refresh_token") : null;
       if (!refreshToken) {
-        localStorage.removeItem("access_token");
-        localStorage.removeItem("refresh_token");
-        const publicPaths = ["/login", "/signup", "/verify-email"];
-        const currentPath = window.location.pathname;
-        if (!publicPaths.some((path) => currentPath.startsWith(path))) {
-          window.location.href = `/login?redirect=${encodeURIComponent(currentPath)}`;
-        }
+        clearAuthStorage();
+        redirectToLoginIfNeeded();
         return Promise.reject(error);
       }
 
@@ -99,23 +116,18 @@ apiClient.interceptors.response.use(
         const res = await axios.post(`${API_BASE_URL}/auth/token/refresh/`, {
           refresh: refreshToken,
         });
-        const newAccess = res.data.access;
+        const newAccess = res.data.access as string;
         localStorage.setItem("access_token", newAccess);
         if (res.data.refresh) {
-          localStorage.setItem("refresh_token", res.data.refresh);
+          localStorage.setItem("refresh_token", res.data.refresh as string);
         }
         processQueue(null, newAccess);
         originalRequest.headers.Authorization = `Bearer ${newAccess}`;
         return apiClient(originalRequest);
       } catch (refreshErr) {
         processQueue(refreshErr, null);
-        localStorage.removeItem("access_token");
-        localStorage.removeItem("refresh_token");
-        const publicPaths = ["/login", "/signup", "/verify-email"];
-        const currentPath = window.location.pathname;
-        if (!publicPaths.some((path) => currentPath.startsWith(path))) {
-          window.location.href = `/login?redirect=${encodeURIComponent(currentPath)}`;
-        }
+        clearAuthStorage();
+        redirectToLoginIfNeeded();
         return Promise.reject(refreshErr);
       } finally {
         isRefreshing = false;

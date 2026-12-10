@@ -3,7 +3,6 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { Loader2, AlertCircle } from "lucide-react";
 import { toast } from "sonner";
 import { apiClient } from "@/lib/api-client";
-import { demoAuth } from "@/lib/demo-auth";
 import { Button } from "@/components/ui/button";
 
 export const Route = createFileRoute("/sso-callback")({
@@ -43,9 +42,12 @@ function CreatorSSOCallbackPage() {
         if (!active) return;
         localStorage.setItem("access_token", data.access);
         localStorage.setItem("refresh_token", data.refresh);
-        demoAuth.signIn(data.user.email);
+        localStorage.removeItem("influencers.creator-session");
         toast.success(`Signed in as ${data.user.display_name || data.user.email}`);
-        const safeNext = data.next_path && data.next_path.startsWith("/") ? data.next_path : "/";
+        const safeNext =
+          data.next_path && data.next_path.startsWith("/") && !data.next_path.startsWith("//")
+            ? data.next_path
+            : "/";
         void navigate({ to: safeNext as any, replace: true });
       } catch (err: any) {
         if (!active) return;

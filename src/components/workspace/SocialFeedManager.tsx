@@ -54,9 +54,9 @@ import {
   type UploadedFeedMedia,
 } from "@/lib/social-feed-api";
 
-const PUBLIC_MARKETPLACE_URL = (
-  (import.meta.env["VITE_SITE_URL"] as string) || "http://localhost:8082"
-).replace(/\/+$/, "");
+import { getMarketplaceUrl } from "@/lib/env";
+
+const PUBLIC_MARKETPLACE_URL = getMarketplaceUrl();
 
 function MediaThumbnail({
   media,
@@ -298,8 +298,8 @@ export function SocialFeedManager() {
       setPosts(myRes.results || []);
       setRequests(reqRes.results || []);
       setSavedPosts(savedRes.results || []);
-    } catch {
-      // Graceful fallback
+    } catch (err: any) {
+      toast.error(err?.response?.data?.detail || "Unable to load social feed right now.");
     } finally {
       setLoading(false);
     }
@@ -580,13 +580,20 @@ export function SocialFeedManager() {
                     className="shrink-0 text-left transition hover:opacity-85"
                     title="Click to watch preview"
                   >
-                    <MediaThumbnail media={entry.post.media_items[0]} className="size-20 rounded-xl" />
+                    <MediaThumbnail
+                      media={entry.post.media_items[0]}
+                      className="size-20 rounded-xl"
+                    />
                   </button>
                   <div className="min-w-0">
                     <p className="text-sm font-bold">
                       @{entry.post.author.handle || entry.post.author.display_name}{" "}
                       <span className="font-normal text-muted-foreground">
-                        ({entry.relation_type === "COLLAB_INVITE" ? "Collab Invite" : "@Mentioned you"})
+                        (
+                        {entry.relation_type === "COLLAB_INVITE"
+                          ? "Collab Invite"
+                          : "@Mentioned you"}
+                        )
                       </span>
                     </p>
                     <p className="mt-0.5 inline-flex items-center gap-1 text-[11px] text-muted-foreground">
@@ -665,7 +672,8 @@ export function SocialFeedManager() {
         <DialogContent className="max-w-lg">
           <DialogHeader>
             <DialogTitle className="font-display text-lg font-bold">
-              Preview from @{previewEntry?.post.author.handle || previewEntry?.post.author.display_name}
+              Preview from @
+              {previewEntry?.post.author.handle || previewEntry?.post.author.display_name}
             </DialogTitle>
             <DialogDescription>
               {previewEntry ? formatPostTimestamp(previewEntry.created_at) : ""}
@@ -734,8 +742,8 @@ export function SocialFeedManager() {
             </DialogTitle>
             <DialogDescription>
               Upload photos (up to 10 MB) or videos (no size/duration limit). Use{" "}
-              <code>@handle</code> in caption to mention Businesses or Creators, and attach
-              external platform links.
+              <code>@handle</code> in caption to mention Businesses or Creators, and attach external
+              platform links.
             </DialogDescription>
           </DialogHeader>
 
@@ -777,7 +785,11 @@ export function SocialFeedManager() {
                     >
                       {s.media_type === "VIDEO" ? (
                         s.thumbnail_url ? (
-                          <img src={s.thumbnail_url} alt="" className="h-full w-full object-cover" />
+                          <img
+                            src={s.thumbnail_url}
+                            alt=""
+                            className="h-full w-full object-cover"
+                          />
                         ) : (
                           <video src={s.url} muted className="h-full w-full object-cover" />
                         )
@@ -905,9 +917,7 @@ export function SocialFeedManager() {
                       <span className="max-w-[140px] truncate">{lnk.label || lnk.url}</span>
                       <button
                         type="button"
-                        onClick={() =>
-                          setExternalLinks((prev) => prev.filter((_, i) => i !== idx))
-                        }
+                        onClick={() => setExternalLinks((prev) => prev.filter((_, i) => i !== idx))}
                       >
                         <X className="size-3" />
                       </button>
@@ -966,8 +976,7 @@ export function SocialFeedManager() {
                       onClick={() => setSelectedCollabs((prev) => [...prev, actor])}
                       className="inline-flex items-center gap-1 rounded-full border border-border px-2.5 py-1 text-[11px] hover:border-coral hover:bg-coral/5"
                     >
-                      <Plus className="size-3" />
-                      @{actor.handle || actor.display_name}
+                      <Plus className="size-3" />@{actor.handle || actor.display_name}
                       {actor.verified && <BadgeCheck className="size-3 text-teal" />}
                       <span className="text-[9px] text-muted-foreground">({actor.role})</span>
                     </button>
@@ -990,7 +999,10 @@ export function SocialFeedManager() {
             <Button variant="outline" onClick={() => setComposerOpen(false)} disabled={publishing}>
               Cancel
             </Button>
-            <Button onClick={() => void handlePublish()} disabled={publishing || uploadProgress !== null}>
+            <Button
+              onClick={() => void handlePublish()}
+              disabled={publishing || uploadProgress !== null}
+            >
               {publishing ? (
                 <>
                   <Loader2 className="size-4 animate-spin" /> Publishing...
