@@ -1,19 +1,12 @@
 /**
- * Contact Guard & Anti-Disintermediation Service Adapter
- * -----------------------------------------------------
- * Plug-and-Play Contract:
- *   - Pure detection logic runs synchronously on client before send.
- *   - `reportFlaggedAttempt()` writes to an in-memory session log in "mock" mode.
- *   - When Backend Phase starts, swap `ADAPTER_MODE` to "api" inside this file
- *     to persist alerts to `POST /api/v1/safety/chat-flags/` with zero UI changes.
+ * Contact Guard & Anti-Disintermediation Client Helper
+ * ----------------------------------------------------
+ * Pure detection logic runs synchronously on client before send.
+ * Server-side WebSocket/API guards enforce the same contact-protection rules.
  */
 
 export type ContactViolationType =
-  | "PHONE_NUMBER"
-  | "EMAIL_ADDRESS"
-  | "EXTERNAL_MESSENGER"
-  | "UPI_PAYMENT"
-  | "OBFUSCATED_CONTACT";
+  "PHONE_NUMBER" | "EMAIL_ADDRESS" | "EXTERNAL_MESSENGER" | "UPI_PAYMENT" | "OBFUSCATED_CONTACT";
 
 export interface ContactGuardResult {
   isBlocked: boolean;
@@ -33,9 +26,6 @@ export interface FlaggedChatAttempt {
   status: "FLAGGED" | "DISMISSED" | "WARNED";
 }
 
-const ADAPTER_MODE: "mock" | "api" = "mock";
-
-// In-memory store (resets cleanly on refresh, zero localStorage contamination)
 const IN_MEMORY_FLAGS: FlaggedChatAttempt[] = [];
 
 const DIGIT_WORDS_MAP: Record<string, string> = {
@@ -94,8 +84,8 @@ export function detectContactLeakage(rawText: string): ContactGuardResult {
   const phoneMatches = text.match(phoneRegex) || [];
   for (const m of phoneMatches) {
     const digitsOnly = m.replace(/\D/g, "");
-    // Allow budgets like ₹25,000 or 2026 years; block 8+ digit phone-like strings
-    const looksLikeCurrencyOrYear = /^[₹$€£]/.test(m.trim()) || (digitsOnly.length <= 7 && !m.includes("+"));
+    const looksLikeCurrencyOrYear =
+      /^[₹$€£]/.test(m.trim()) || (digitsOnly.length <= 7 && !m.includes("+"));
     if (!looksLikeCurrencyOrYear && digitsOnly.length >= 8 && digitsOnly.length <= 15) {
       violations.push("PHONE_NUMBER");
       matchedSnippet = m.trim();
@@ -116,7 +106,8 @@ export function detectContactLeakage(rawText: string): ContactGuardResult {
 
   // 3. Email addresses (including "name at gmail dot com")
   const emailRegex = /[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/i;
-  const obfuscatedEmailRegex = /\b[a-z0-9._%+-]+\s*(?:\(|\[)?at(?:\)|\])?\s*(gmail|yahoo|outlook|hotmail|icloud|proton)\s*(?:\(|\[)?dot(?:\)|\])?\s*[a-z]{2,}\b/i;
+  const obfuscatedEmailRegex =
+    /\b[a-z0-9._%+-]+\s*(?:\(|\[)?at(?:\)|\])?\s*(gmail|yahoo|outlook|hotmail|icloud|proton)\s*(?:\(|\[)?dot(?:\)|\])?\s*[a-z]{2,}\b/i;
   const emailMatch = text.match(emailRegex) || text.match(obfuscatedEmailRegex);
   if (emailMatch) {
     violations.push("EMAIL_ADDRESS");
@@ -124,7 +115,8 @@ export function detectContactLeakage(rawText: string): ContactGuardResult {
   }
 
   // 4. UPI / off-platform direct payment handles
-  const upiRegex = /[a-z0-9._-]+@(?:okaxis|okicici|okhdfcbank|oksbi|ybl|ibl|axl|paytm|upi|apl)\b|\b(?:gpay|google\s*pay|phonepe|paytm\s*(?:me|number)|upi\s*id)\b/i;
+  const upiRegex =
+    /[a-z0-9._-]+@(?:okaxis|okicici|okhdfcbank|oksbi|ybl|ibl|axl|paytm|upi|apl)\b|\b(?:gpay|google\s*pay|phonepe|paytm\s*(?:me|number)|upi\s*id)\b/i;
   const upiMatch = text.match(upiRegex);
   if (upiMatch) {
     violations.push("UPI_PAYMENT");
@@ -132,7 +124,8 @@ export function detectContactLeakage(rawText: string): ContactGuardResult {
   }
 
   // 5. External chat / off-platform solicitation links & phrases
-  const messengerRegex = /(?:wa\.me\/|t\.me\/|chat\.whatsapp\.com|whatsapp\s*(?:me|no|num|number|\+|:)|telegram\s*(?:me|id|@)|call\s*(?:me|on|at)\s*(?:this|my)?\s*(?:no|num|number)?|dm\s*(?:me\s*)?(?:on|at)\s*(?:ig|insta|instagram))/i;
+  const messengerRegex =
+    /(?:wa\.me\/|t\.me\/|chat\.whatsapp\.com|whatsapp\s*(?:me|no|num|number|\+|:)|telegram\s*(?:me|id|@)|call\s*(?:me|on|at)\s*(?:this|my)?\s*(?:no|num|number)?|dm\s*(?:me\s*)?(?:on|at)\s*(?:ig|insta|instagram))/i;
   const messengerMatch = text.match(messengerRegex);
   if (messengerMatch) {
     violations.push("EXTERNAL_MESSENGER");
@@ -172,8 +165,7 @@ export function maskSensitivePreview(text: string): string {
 }
 
 /**
- * Plug-and-Play Service Adapter: Records flagged chat contact attempt.
- * Switches cleanly from in-memory mock to backend POST when ready.
+ * Records a flagged chat contact attempt in the current session log.
  */
 export async function reportFlaggedContactAttempt(params: {
   portal: "CREATOR_HUB" | "BUSINESS_SUITE";
@@ -193,13 +185,7 @@ export async function reportFlaggedContactAttempt(params: {
     status: "FLAGGED",
   };
 
-  if (ADAPTER_MODE === "mock") {
-    IN_MEMORY_FLAGS.unshift(entry);
-    return entry;
-  }
-
-  // Future backend hook:
-  // await apiClient.post("/safety/chat-flags/", entry);
+  IN_MEMORY_FLAGS.unshift(entry);
   return entry;
 }
 

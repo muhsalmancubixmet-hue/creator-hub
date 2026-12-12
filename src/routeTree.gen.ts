@@ -11,17 +11,20 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AnalyticsRouteImport } from './routes/analytics'
+import { Route as ForgotPasswordRouteImport } from './routes/forgot-password'
 import { Route as InquiriesRouteImport } from './routes/inquiries'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as MediaKitRouteImport } from './routes/media-kit'
 import { Route as OpportunitiesRouteImport } from './routes/opportunities'
 import { Route as PortfolioRouteImport } from './routes/portfolio'
 import { Route as ProfileRouteImport } from './routes/profile'
+import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as RevokeRouteImport } from './routes/revoke'
 import { Route as ServicesRouteImport } from './routes/services'
 import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as SignupRouteImport } from './routes/signup'
 import { Route as SocialMediaRouteImport } from './routes/social-media'
+import { Route as SsoCallbackRouteImport } from './routes/sso-callback'
 import { Route as SubscriptionRouteImport } from './routes/subscription'
 import { Route as VerifyEmailRouteImport } from './routes/verify-email'
 import { Route as WebsiteRouteImport } from './routes/website'
@@ -36,6 +39,11 @@ const IndexRoute = IndexRouteImport.update({
 const AnalyticsRoute = AnalyticsRouteImport.update({
   id: '/analytics',
   path: '/analytics',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ForgotPasswordRoute = ForgotPasswordRouteImport.update({
+  id: '/forgot-password',
+  path: '/forgot-password',
   getParentRoute: () => rootRouteImport,
 } as any)
 const InquiriesRoute = InquiriesRouteImport.update({
@@ -68,6 +76,11 @@ const ProfileRoute = ProfileRouteImport.update({
   path: '/profile',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ResetPasswordRoute = ResetPasswordRouteImport.update({
+  id: '/reset-password',
+  path: '/reset-password',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const RevokeRoute = RevokeRouteImport.update({
   id: '/revoke',
   path: '/revoke',
@@ -91,6 +104,11 @@ const SignupRoute = SignupRouteImport.update({
 const SocialMediaRoute = SocialMediaRouteImport.update({
   id: '/social-media',
   path: '/social-media',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SsoCallbackRoute = SsoCallbackRouteImport.update({
+  id: '/sso-callback',
+  path: '/sso-callback',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SubscriptionRoute = SubscriptionRouteImport.update({
@@ -123,17 +141,20 @@ const CampaignsCampaignIdApplyRoute =
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/analytics': typeof AnalyticsRoute
+  '/forgot-password': typeof ForgotPasswordRoute
   '/inquiries': typeof InquiriesRoute
   '/login': typeof LoginRoute
   '/media-kit': typeof MediaKitRoute
   '/opportunities': typeof OpportunitiesRoute
   '/portfolio': typeof PortfolioRoute
   '/profile': typeof ProfileRoute
+  '/reset-password': typeof ResetPasswordRoute
   '/revoke': typeof RevokeRoute
   '/services': typeof ServicesRoute
   '/settings': typeof SettingsRoute
   '/signup': typeof SignupRoute
   '/social-media': typeof SocialMediaRoute
+  '/sso-callback': typeof SsoCallbackRoute
   '/subscription': typeof SubscriptionRoute
   '/verify-email': typeof VerifyEmailRoute
   '/website': typeof WebsiteRoute
@@ -143,17 +164,20 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/analytics': typeof AnalyticsRoute
+  '/forgot-password': typeof ForgotPasswordRoute
   '/inquiries': typeof InquiriesRoute
   '/login': typeof LoginRoute
   '/media-kit': typeof MediaKitRoute
   '/opportunities': typeof OpportunitiesRoute
   '/portfolio': typeof PortfolioRoute
   '/profile': typeof ProfileRoute
+  '/reset-password': typeof ResetPasswordRoute
   '/revoke': typeof RevokeRoute
   '/services': typeof ServicesRoute
   '/settings': typeof SettingsRoute
   '/signup': typeof SignupRoute
   '/social-media': typeof SocialMediaRoute
+  '/sso-callback': typeof SsoCallbackRoute
   '/subscription': typeof SubscriptionRoute
   '/verify-email': typeof VerifyEmailRoute
   '/website': typeof WebsiteRoute
@@ -164,17 +188,20 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/analytics': typeof AnalyticsRoute
+  '/forgot-password': typeof ForgotPasswordRoute
   '/inquiries': typeof InquiriesRoute
   '/login': typeof LoginRoute
   '/media-kit': typeof MediaKitRoute
   '/opportunities': typeof OpportunitiesRoute
   '/portfolio': typeof PortfolioRoute
   '/profile': typeof ProfileRoute
+  '/reset-password': typeof ResetPasswordRoute
   '/revoke': typeof RevokeRoute
   '/services': typeof ServicesRoute
   '/settings': typeof SettingsRoute
   '/signup': typeof SignupRoute
   '/social-media': typeof SocialMediaRoute
+  '/sso-callback': typeof SsoCallbackRoute
   '/subscription': typeof SubscriptionRoute
   '/verify-email': typeof VerifyEmailRoute
   '/website': typeof WebsiteRoute
@@ -186,17 +213,20 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/analytics'
+    | '/forgot-password'
     | '/inquiries'
     | '/login'
     | '/media-kit'
     | '/opportunities'
     | '/portfolio'
     | '/profile'
+    | '/reset-password'
     | '/revoke'
     | '/services'
     | '/settings'
     | '/signup'
     | '/social-media'
+    | '/sso-callback'
     | '/subscription'
     | '/verify-email'
     | '/website'
@@ -206,17 +236,20 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/analytics'
+    | '/forgot-password'
     | '/inquiries'
     | '/login'
     | '/media-kit'
     | '/opportunities'
     | '/portfolio'
     | '/profile'
+    | '/reset-password'
     | '/revoke'
     | '/services'
     | '/settings'
     | '/signup'
     | '/social-media'
+    | '/sso-callback'
     | '/subscription'
     | '/verify-email'
     | '/website'
@@ -226,17 +259,20 @@ export interface FileRouteTypes {
     | '__root__'
     | '/'
     | '/analytics'
+    | '/forgot-password'
     | '/inquiries'
     | '/login'
     | '/media-kit'
     | '/opportunities'
     | '/portfolio'
     | '/profile'
+    | '/reset-password'
     | '/revoke'
     | '/services'
     | '/settings'
     | '/signup'
     | '/social-media'
+    | '/sso-callback'
     | '/subscription'
     | '/verify-email'
     | '/website'
@@ -247,17 +283,20 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AnalyticsRoute: typeof AnalyticsRoute
+  ForgotPasswordRoute: typeof ForgotPasswordRoute
   InquiriesRoute: typeof InquiriesRoute
   LoginRoute: typeof LoginRoute
   MediaKitRoute: typeof MediaKitRoute
   OpportunitiesRoute: typeof OpportunitiesRoute
   PortfolioRoute: typeof PortfolioRoute
   ProfileRoute: typeof ProfileRoute
+  ResetPasswordRoute: typeof ResetPasswordRoute
   RevokeRoute: typeof RevokeRoute
   ServicesRoute: typeof ServicesRoute
   SettingsRoute: typeof SettingsRoute
   SignupRoute: typeof SignupRoute
   SocialMediaRoute: typeof SocialMediaRoute
+  SsoCallbackRoute: typeof SsoCallbackRoute
   SubscriptionRoute: typeof SubscriptionRoute
   VerifyEmailRoute: typeof VerifyEmailRoute
   WebsiteRoute: typeof WebsiteRoute
@@ -279,6 +318,13 @@ declare module '@tanstack/react-router' {
       path: '/analytics'
       fullPath: '/analytics'
       preLoaderRoute: typeof AnalyticsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/forgot-password': {
+      id: '/forgot-password'
+      path: '/forgot-password'
+      fullPath: '/forgot-password'
+      preLoaderRoute: typeof ForgotPasswordRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/inquiries': {
@@ -323,6 +369,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ProfileRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/reset-password': {
+      id: '/reset-password'
+      path: '/reset-password'
+      fullPath: '/reset-password'
+      preLoaderRoute: typeof ResetPasswordRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/revoke': {
       id: '/revoke'
       path: '/revoke'
@@ -356,6 +409,13 @@ declare module '@tanstack/react-router' {
       path: '/social-media'
       fullPath: '/social-media'
       preLoaderRoute: typeof SocialMediaRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/sso-callback': {
+      id: '/sso-callback'
+      path: '/sso-callback'
+      fullPath: '/sso-callback'
+      preLoaderRoute: typeof SsoCallbackRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/subscription': {
@@ -399,17 +459,20 @@ declare module '@tanstack/react-router' {
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AnalyticsRoute: AnalyticsRoute,
+  ForgotPasswordRoute: ForgotPasswordRoute,
   InquiriesRoute: InquiriesRoute,
   LoginRoute: LoginRoute,
   MediaKitRoute: MediaKitRoute,
   OpportunitiesRoute: OpportunitiesRoute,
   PortfolioRoute: PortfolioRoute,
   ProfileRoute: ProfileRoute,
+  ResetPasswordRoute: ResetPasswordRoute,
   RevokeRoute: RevokeRoute,
   ServicesRoute: ServicesRoute,
   SettingsRoute: SettingsRoute,
   SignupRoute: SignupRoute,
   SocialMediaRoute: SocialMediaRoute,
+  SsoCallbackRoute: SsoCallbackRoute,
   SubscriptionRoute: SubscriptionRoute,
   VerifyEmailRoute: VerifyEmailRoute,
   WebsiteRoute: WebsiteRoute,

@@ -11,12 +11,7 @@ export interface SmartReplyOption {
 }
 
 export type MessageIntent =
-  | "TIMELINE"
-  | "PRICING"
-  | "REVISIONS"
-  | "APPROVAL"
-  | "ASSETS"
-  | "GENERAL";
+  "TIMELINE" | "PRICING" | "REVISIONS" | "APPROVAL" | "ASSETS" | "GENERAL";
 
 /**
  * Detects the core intent behind a brand's message.
@@ -29,7 +24,7 @@ export function detectMessageIntent(message: string): MessageIntent {
   // Timeline & Delivery queries
   if (
     /\b(date|when|upload|draft|deadline|deliver|delivery|ready|eta|timeline|schedule|next draft|turnaround|timing)\b/i.test(
-      lower
+      lower,
     ) ||
     lower.includes("estimated date") ||
     lower.includes("when can you") ||
@@ -41,7 +36,7 @@ export function detectMessageIntent(message: string): MessageIntent {
   // Budget, rate, discount queries
   if (
     /\b(budget|rate|rates|price|pricing|cost|costs|reduce|discount|expensive|quote|commercials|package|fee|negotiate|lower)\b/i.test(
-      lower
+      lower,
     )
   ) {
     return "PRICING";
@@ -50,7 +45,7 @@ export function detectMessageIntent(message: string): MessageIntent {
   // Revisions, edits, feedback
   if (
     /\b(revision|revisions|change|changes|feedback|reshoot|remove|voiceover|audio|music|edit|edits|cut|tweak|notes|adjust|adjustment)\b/i.test(
-      lower
+      lower,
     )
   ) {
     return "REVISIONS";
@@ -59,7 +54,7 @@ export function detectMessageIntent(message: string): MessageIntent {
   // Approvals & praises
   if (
     /\b(loved|love it|approved|approval|looks great|awesome|good to go|proceed|perfect|well done|excellent)\b/i.test(
-      lower
+      lower,
     )
   ) {
     return "APPROVAL";
@@ -68,7 +63,7 @@ export function detectMessageIntent(message: string): MessageIntent {
   // Assets, samples, shipments
   if (
     /\b(logo|brief|product|sample|ship|courier|tracking|assets|guidelines|brand assets|delivery address)\b/i.test(
-      lower
+      lower,
     )
   ) {
     return "ASSETS";
@@ -84,7 +79,7 @@ export function getSmartReplies(
   lastBrandMessage: string | null | undefined,
   brandName: string,
   campaignName?: string,
-  budget?: string
+  budget?: string,
 ): SmartReplyOption[] {
   const brand = (brandName || "Brand").trim();
   const campaign = campaignName ? ` - ${campaignName}` : "";
@@ -196,11 +191,7 @@ export function getSmartReplies(
  * Takes rough thoughts or creator cues (e.g., "Friday ready", "Need 2 days more", "Logo file ayakkoo")
  * and polishes them into an ultra-professional, courteous brand message.
  */
-export function polishQuickCue(
-  cue: string,
-  brandName: string,
-  lastBrandMessage?: string
-): string {
+export function polishQuickCue(cue: string, brandName: string, lastBrandMessage?: string): string {
   const brand = (brandName || "Brand").trim();
   const text = (cue || "").trim();
   if (!text) return "";
@@ -225,7 +216,13 @@ export function polishQuickCue(
   }
 
   // If cue is an affirmative confirmation (e.g. "ok", "sure", "agreed", "done")
-  if (lower === "ok" || lower === "sure" || lower === "yes" || lower === "done" || lower === "agreed") {
+  if (
+    lower === "ok" ||
+    lower === "sure" ||
+    lower === "yes" ||
+    lower === "done" ||
+    lower === "agreed"
+  ) {
     return `Hi ${brand} Team! Sounds great, confirmed on my end. I will proceed with this plan and keep you updated as the next milestone is ready.`;
   }
 

@@ -7,6 +7,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  AlertCircle,
   AtSign,
   BadgeCheck,
   Bookmark,
@@ -19,6 +20,7 @@ import {
   Loader2,
   Play,
   Plus,
+  RefreshCw,
   Send,
   Share2,
   Sparkles,
@@ -54,9 +56,9 @@ import {
   type UploadedFeedMedia,
 } from "@/lib/social-feed-api";
 
-const PUBLIC_MARKETPLACE_URL = (
-  (import.meta.env["VITE_SITE_URL"] as string) || "http://localhost:8082"
-).replace(/\/+$/, "");
+import { getMarketplaceUrl } from "@/lib/env";
+
+const PUBLIC_MARKETPLACE_URL = getMarketplaceUrl();
 
 function MediaThumbnail({
   media,
@@ -157,7 +159,8 @@ function PostPreviewCard({
             href={`${PUBLIC_MARKETPLACE_URL}/post/${post.id}`}
             target="_blank"
             rel="noreferrer"
-            title="Open on Kerala Creator Collab"
+            title="Open on Public Marketplace Feed"
+            aria-label="Open post on Public Marketplace Feed"
             className="grid size-7 place-items-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground"
           >
             <ExternalLink className="size-3.5" />
@@ -167,6 +170,7 @@ function PostPreviewCard({
               type="button"
               onClick={() => onDelete(post.id)}
               title="Delete post"
+              aria-label="Delete post"
               className="grid size-7 place-items-center rounded-lg text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
             >
               <Trash2 className="size-3.5" />
@@ -260,8 +264,12 @@ export function SocialFeedManager() {
   const [requests, setRequests] = useState<CollabInboxEntry[]>([]);
   const [savedPosts, setSavedPosts] = useState<SocialPostData[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [composerOpen, setComposerOpen] = useState(false);
   const [previewEntry, setPreviewEntry] = useState<CollabInboxEntry | null>(null);
+  const [deleteTargetId, setDeleteTargetId] = useState<string | null>(null);
+  const [deletingPost, setDeletingPost] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Composer state
   const [postType, setPostType] = useState<PostType>("REEL");
@@ -289,6 +297,7 @@ export function SocialFeedManager() {
 
   const loadAll = useCallback(async () => {
     setLoading(true);
+    setLoadError(null);
     try {
       const [myRes, reqRes, savedRes] = await Promise.all([
         socialFeedApi.listMyPosts(),
@@ -298,8 +307,10 @@ export function SocialFeedManager() {
       setPosts(myRes.results || []);
       setRequests(reqRes.results || []);
       setSavedPosts(savedRes.results || []);
-    } catch {
-      // Graceful fallback
+    } catch (err: any) {
+      const msg = err?.response?.data?.detail || "Unable to load social feed right now.";
+      setLoadError(msg);
+      toast.error(msg);
     } finally {
       setLoading(false);
     }
@@ -421,7 +432,7 @@ export function SocialFeedManager() {
       });
       toast.success(
         isPublic
-          ? "Post published to Kerala Creator Collab Explore feed!"
+          ? "Post published to Public Marketplace Feed!"
           : "Post saved to your private workspace!",
       );
       setComposerOpen(false);
@@ -470,13 +481,18 @@ export function SocialFeedManager() {
     }
   };
 
-  const handleDelete = async (postId: string) => {
+  const handleConfirmDelete = async () => {
+    if (!deleteTargetId) return;
+    setDeletingPost(true);
     try {
-      await socialFeedApi.deletePost(postId);
+      await socialFeedApi.deletePost(deleteTargetId);
       toast.success("Post deleted.");
-      setPosts((prev) => prev.filter((p) => p.id !== postId));
+      setPosts((prev) => prev.filter((p) => p.id !== deleteTargetId));
+      setDeleteTargetId(null);
     } catch {
       toast.error("Could not delete post.");
+    } finally {
+      setDeletingPost(false);
     }
   };
 
@@ -516,7 +532,7 @@ export function SocialFeedManager() {
           </Button>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Button size="sm" variant="outline" asChild>
             <a href={`${PUBLIC_MARKETPLACE_URL}/feed`} target="_blank" rel="noreferrer">
               <ExternalLink className="size-3.5" /> Public Feed
@@ -533,6 +549,16 @@ export function SocialFeedManager() {
           {[1, 2, 3].map((i) => (
             <div key={i} className="h-72 animate-pulse rounded-2xl bg-muted" />
           ))}
+        </div>
+      ) : loadError && posts.length === 0 && requests.length === 0 && savedPosts.length === 0 ? (
+        <div className="creator-card border-destructive/40 bg-destructive/5 p-5 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2 text-xs font-semibold text-destructive">
+            <AlertCircle className="size-4 shrink-0" />
+            <span>{loadError}</span>
+          </div>
+          <Button variant="outline" size="sm" onClick={() => void loadAll()} className="gap-1.5 text-xs">
+            <RefreshCw className="size-3.5" /> Retry
+          </Button>
         </div>
       ) : subTab === "posts" ? (
         posts.length === 0 ? (
@@ -555,7 +581,7 @@ export function SocialFeedManager() {
               <PostPreviewCard
                 key={post.id}
                 post={post}
-                onDelete={(id) => void handleDelete(id)}
+                onDelete={(id) => setDeleteTargetId(id)}
                 onToggleSave={(id) => void handleToggleSave(id)}
               />
             ))}
@@ -580,13 +606,20 @@ export function SocialFeedManager() {
                     className="shrink-0 text-left transition hover:opacity-85"
                     title="Click to watch preview"
                   >
-                    <MediaThumbnail media={entry.post.media_items[0]} className="size-20 rounded-xl" />
+                    <MediaThumbnail
+                      media={entry.post.media_items[0]}
+                      className="size-20 rounded-xl"
+                    />
                   </button>
                   <div className="min-w-0">
                     <p className="text-sm font-bold">
                       @{entry.post.author.handle || entry.post.author.display_name}{" "}
                       <span className="font-normal text-muted-foreground">
-                        ({entry.relation_type === "COLLAB_INVITE" ? "Collab Invite" : "@Mentioned you"})
+                        (
+                        {entry.relation_type === "COLLAB_INVITE"
+                          ? "Collab Invite"
+                          : "@Mentioned you"}
+                        )
                       </span>
                     </p>
                     <p className="mt-0.5 inline-flex items-center gap-1 text-[11px] text-muted-foreground">
@@ -665,7 +698,8 @@ export function SocialFeedManager() {
         <DialogContent className="max-w-lg">
           <DialogHeader>
             <DialogTitle className="font-display text-lg font-bold">
-              Preview from @{previewEntry?.post.author.handle || previewEntry?.post.author.display_name}
+              Preview from @
+              {previewEntry?.post.author.handle || previewEntry?.post.author.display_name}
             </DialogTitle>
             <DialogDescription>
               {previewEntry ? formatPostTimestamp(previewEntry.created_at) : ""}
@@ -734,8 +768,8 @@ export function SocialFeedManager() {
             </DialogTitle>
             <DialogDescription>
               Upload photos (up to 10 MB) or videos (no size/duration limit). Use{" "}
-              <code>@handle</code> in caption to mention Businesses or Creators, and attach
-              external platform links.
+              <code>@handle</code> in caption to mention Businesses or Creators, and attach external
+              platform links.
             </DialogDescription>
           </DialogHeader>
 
@@ -747,16 +781,23 @@ export function SocialFeedManager() {
                   Supports MP4, MOV, WebM, M4V (<strong>unlimited size & duration</strong>) &
                   JPG/PNG/WebP (max 10 MB)
                 </div>
-                <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground hover:opacity-90">
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => fileInputRef.current?.click()}
+                  disabled={uploadProgress !== null}
+                  className="gap-1.5 text-xs font-semibold"
+                >
                   <ImagePlus className="size-3.5" /> Add Photo / Video
-                  <input
-                    type="file"
-                    multiple
-                    accept="image/jpeg,image/png,image/webp,video/mp4,video/quicktime,video/webm,.m4v"
-                    className="hidden"
-                    onChange={(e) => void handleFilesSelected(e.target.files)}
-                  />
-                </label>
+                </Button>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  multiple
+                  accept="image/jpeg,image/png,image/webp,video/mp4,video/quicktime,video/webm,.m4v"
+                  className="hidden"
+                  onChange={(e) => void handleFilesSelected(e.target.files)}
+                />
               </div>
 
               {uploadProgress !== null && (
@@ -777,7 +818,11 @@ export function SocialFeedManager() {
                     >
                       {s.media_type === "VIDEO" ? (
                         s.thumbnail_url ? (
-                          <img src={s.thumbnail_url} alt="" className="h-full w-full object-cover" />
+                          <img
+                            src={s.thumbnail_url}
+                            alt=""
+                            className="h-full w-full object-cover"
+                          />
                         ) : (
                           <video src={s.url} muted className="h-full w-full object-cover" />
                         )
@@ -786,6 +831,7 @@ export function SocialFeedManager() {
                       )}
                       <button
                         type="button"
+                        aria-label={`Remove slide ${idx + 1}`}
                         onClick={() =>
                           setUploadedSlides((prev) => prev.filter((_, i) => i !== idx))
                         }
@@ -851,7 +897,7 @@ export function SocialFeedManager() {
 
             {/* Multiple External Platform Links Builder */}
             <div className="space-y-2 rounded-xl border border-border p-3">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <label className="text-xs font-semibold">
                   Original Platform / Destination Links (Optional, Multiple Allowed)
                 </label>
@@ -859,7 +905,7 @@ export function SocialFeedManager() {
                   Shown beside post in public viewer
                 </span>
               </div>
-              <div className="grid gap-2 sm:grid-cols-[150px_1fr_1fr_auto]">
+              <div className="grid gap-2 md:grid-cols-[150px_1fr_1fr_auto]">
                 <select
                   value={draftPlatform}
                   onChange={(e) => setDraftPlatform(e.target.value)}
@@ -905,9 +951,8 @@ export function SocialFeedManager() {
                       <span className="max-w-[140px] truncate">{lnk.label || lnk.url}</span>
                       <button
                         type="button"
-                        onClick={() =>
-                          setExternalLinks((prev) => prev.filter((_, i) => i !== idx))
-                        }
+                        aria-label={`Remove ${lnk.platform} link`}
+                        onClick={() => setExternalLinks((prev) => prev.filter((_, i) => i !== idx))}
                       >
                         <X className="size-3" />
                       </button>
@@ -919,7 +964,7 @@ export function SocialFeedManager() {
 
             {/* Co-Author Collab Invite Picker */}
             <div className="space-y-2 rounded-xl border border-border p-3">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <label className="text-xs font-semibold">
                   Invite Co-Author Collaborator (Business / Creator)
                 </label>
@@ -943,6 +988,7 @@ export function SocialFeedManager() {
                       @{c.handle || c.display_name}
                       <button
                         type="button"
+                        aria-label={`Remove collaborator ${c.handle || c.display_name}`}
                         onClick={() =>
                           setSelectedCollabs((prev) =>
                             prev.filter((item) => item.user_id !== c.user_id),
@@ -966,8 +1012,7 @@ export function SocialFeedManager() {
                       onClick={() => setSelectedCollabs((prev) => [...prev, actor])}
                       className="inline-flex items-center gap-1 rounded-full border border-border px-2.5 py-1 text-[11px] hover:border-coral hover:bg-coral/5"
                     >
-                      <Plus className="size-3" />
-                      @{actor.handle || actor.display_name}
+                      <Plus className="size-3" />@{actor.handle || actor.display_name}
                       {actor.verified && <BadgeCheck className="size-3 text-teal" />}
                       <span className="text-[9px] text-muted-foreground">({actor.role})</span>
                     </button>
@@ -979,7 +1024,7 @@ export function SocialFeedManager() {
               <div>
                 <p className="text-xs font-semibold">Publish to Public Explore Feed</p>
                 <p className="text-[11px] text-muted-foreground">
-                  Show this post & accepted collabs on Kerala Creator Collab (Port 8082)
+                  Show this post & accepted collabs on Public Marketplace Feed
                 </p>
               </div>
               <Switch checked={isPublic} onCheckedChange={setIsPublic} />
@@ -990,7 +1035,10 @@ export function SocialFeedManager() {
             <Button variant="outline" onClick={() => setComposerOpen(false)} disabled={publishing}>
               Cancel
             </Button>
-            <Button onClick={() => void handlePublish()} disabled={publishing || uploadProgress !== null}>
+            <Button
+              onClick={() => void handlePublish()}
+              disabled={publishing || uploadProgress !== null}
+            >
               {publishing ? (
                 <>
                   <Loader2 className="size-4 animate-spin" /> Publishing...
@@ -1000,6 +1048,36 @@ export function SocialFeedManager() {
                   <Send className="size-4" /> Publish Post
                 </>
               )}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={Boolean(deleteTargetId)} onOpenChange={(o) => !o && setDeleteTargetId(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Delete feed post?</DialogTitle>
+            <DialogDescription>
+              This showcase post will be permanently removed from your profile and the Public
+              Marketplace Feed.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={deletingPost}
+              onClick={() => setDeleteTargetId(null)}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={deletingPost}
+              onClick={() => void handleConfirmDelete()}
+            >
+              {deletingPost ? "Deleting..." : "Delete Post"}
             </Button>
           </DialogFooter>
         </DialogContent>

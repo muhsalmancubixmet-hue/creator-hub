@@ -1,23 +1,15 @@
 /**
- * Plug-and-Play AI Service Adapter (Wired to Django Backend Proxy)
- * ----------------------------------------------------------------
- * Routes AI requests securely through `/api/v1/ai/chat-reply/` and
- * `/api/v1/ai/brand-pitch/` so GEMINI_API_KEY stays strictly on the server
+ * AI Service Adapter (Routed Strictly Through Backend Proxy)
+ * -----------------------------------------------------------
+ * Routes all AI requests through `/api/v1/ai/chat-reply/` and
+ * `/api/v1/ai/brand-pitch/` so server credentials stay on the backend
  * and subscription quotas are enforced server-side.
- * Falls back cleanly to local engine when offline or unauthenticated (demo mode).
  */
 
 import { apiClient } from "./api-client";
-import {
-  generateGeminiChatReply,
-  generateGeminiBrandPitch,
-  isGeminiConfigured,
-  type ChatHistoryMessage,
-} from "./gemini-ai";
-
-export type AiProviderMode = "client-gemini" | "backend-proxy";
-
-export const AI_PROVIDER_MODE: AiProviderMode = "backend-proxy";
+import { creatorApi } from "./creator-api";
+import { syncAiQuota } from "./creator-subscription";
+import { generateLocalChatReply, type ChatHistoryMessage } from "./gemini-ai";
 
 export interface PolishReplyRequest {
   brandName: string;
@@ -29,43 +21,65 @@ export interface PolishReplyRequest {
 
 export interface PolishReplyResponse {
   text: string;
-  provider: "gemini" | "local-heuristic" | "backend-proxy";
+  provider: "gemini" | "backend-proxy" | "local-heuristic";
+  isPro?: boolean;
+  remainingCredits?: number | null;
+}
+
+export interface BrandPitchResult {
+  text: string;
+  provider: "gemini" | "backend-proxy" | "server-fallback";
+  isPro?: boolean;
+  remainingCredits?: number | null;
 }
 
 export const aiServiceAdapter = {
   isLiveAiAvailable(): boolean {
-    return AI_PROVIDER_MODE === "backend-proxy" || isGeminiConfigured();
+    return true;
   },
 
   async polishChatReply(req: PolishReplyRequest): Promise<PolishReplyResponse> {
-    if (AI_PROVIDER_MODE === "backend-proxy") {
-      try {
-        const res = await apiClient.post("/ai/chat-reply/", {
-          brand_name: req.brandName,
-          campaign_name: req.campaignName || "",
-          last_brand_message: req.lastBrandMessage || "",
-          creator_cue: req.creatorCue || "",
-          chat_history: (req.chatHistory || []).slice(-4),
-        });
-        if (res.data?.text) {
-          return {
-            text: res.data.text,
-            provider: res.data.provider === "gemini" ? "gemini" : "backend-proxy",
-          };
-        }
-      } catch (err: any) {
-        // Propagate 402 quota errors explicitly if server-side Free quota exhausted
-        if (err?.response?.status === 402) {
-          throw err;
-        }
-        // Offline / demo fallback handled cleanly below
+    try {
+      const res = await apiClient.post<{
+        text?: string;
+        provider?: string;
+        is_pro?: boolean;
+        remaining_credits?: number | null;
+      }>("/ai/chat-reply/", {
+        brand_name: req.brandName,
+        campaign_name: req.campaignName || "",
+        last_brand_message: req.lastBrandMessage || "",
+        creator_cue: req.creatorCue || "",
+        chat_history: (req.chatHistory || []).slice(-4),
+      });
+
+      syncAiQuota(res.data?.remaining_credits);
+
+      if (res.data?.text) {
+        return {
+          text: res.data.text,
+          provider: res.data.provider === "gemini" ? "gemini" : "backend-proxy",
+          ...(res.data.is_pro !== undefined ? { isPro: res.data.is_pro } : {}),
+          ...(res.data.remaining_credits !== undefined
+            ? { remainingCredits: res.data.remaining_credits }
+            : {}),
+        };
       }
+    } catch (err: any) {
+      if (err?.response?.status === 402 || err?.response?.status === 429) {
+        throw err;
+      }
+      // Network/offline fallback only
     }
 
-    const res = await generateGeminiChatReply(req);
     return {
-      text: res.text,
-      provider: res.isGemini ? "gemini" : "local-heuristic",
+      text: generateLocalChatReply({
+        brandName: req.brandName,
+        ...(req.campaignName ? { campaignName: req.campaignName } : {}),
+        lastBrandMessage: req.lastBrandMessage,
+        ...(req.creatorCue ? { creatorCue: req.creatorCue } : {}),
+      }),
+      provider: "local-heuristic",
     };
   },
 
@@ -76,25 +90,28 @@ export const aiServiceAdapter = {
     creatorHandle: string;
     format: "DM" | "EMAIL" | "RATE_CARD";
     tone: "creative" | "roi" | "concise";
-  }): Promise<string> {
-    if (AI_PROVIDER_MODE === "backend-proxy") {
-      try {
-        const res = await apiClient.post("/ai/brand-pitch/", {
-          brand_name: params.brandName,
-          industry: params.industry,
-          creator_niche: params.creatorNiche,
-          creator_handle: params.creatorHandle,
-          format: params.format,
-          tone: params.tone,
-        });
-        if (res.data?.text) {
-          return res.data.text;
-        }
-      } catch {
-        // Fallback to client generator seamlessly
-      }
-    }
+  }): Promise<BrandPitchResult> {
+    const res = await creatorApi.generateBrandPitch({
+      brand_name: params.brandName,
+      industry: params.industry,
+      creator_niche: params.creatorNiche,
+      creator_handle: params.creatorHandle,
+      format: params.format,
+      tone: params.tone,
+    });
 
-    return generateGeminiBrandPitch(params);
+    syncAiQuota(res.remaining_credits);
+
+    return {
+      text: res.text || "",
+      provider:
+        res.provider === "gemini"
+          ? "gemini"
+          : res.provider === "server-fallback"
+            ? "server-fallback"
+            : "backend-proxy",
+      ...(res.is_pro !== undefined ? { isPro: res.is_pro } : {}),
+      ...(res.remaining_credits !== undefined ? { remainingCredits: res.remaining_credits } : {}),
+    };
   },
 };

@@ -1,10 +1,12 @@
-import { Link } from "@tanstack/react-router";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Link, useRouterState } from "@tanstack/react-router";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  AlertCircle,
   ArrowLeft,
   Check,
   Loader2,
   Pencil,
+  RefreshCw,
   Search,
   Send,
   ShieldAlert,
@@ -19,12 +21,19 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { ComposeDialog, EmptyState, ListSkeleton } from "@/components/workspace-extras";
 import { BrandTrustDialog } from "@/components/brand-trust-dialog";
-import { Badge, PageTop } from "@/components/workspace-shared";
+import { Badge, PageTop, WorkspacePageSkeleton } from "@/components/workspace-shared";
 import { cn } from "@/lib/utils";
 import { creatorApi } from "@/lib/creator-api";
-import { collabFor } from "@/lib/creator-data";
 import { useCurrentCreator, type WorkspaceInquiryItem } from "@/lib/creator-profile-context";
 import { useInquirySocket } from "@/lib/use-inquiry-socket";
 import { getBrandReputation } from "@/data/brand-trust-data";
@@ -35,27 +44,43 @@ import {
 } from "@/lib/chat-smart-reply-engine";
 import { useCreatorSubscription } from "@/lib/creator-subscription";
 import { aiServiceAdapter } from "@/lib/ai-service-adapter";
-import {
-  detectContactLeakage,
-  reportFlaggedContactAttempt,
-} from "@/lib/contact-guard";
+import { detectContactLeakage, reportFlaggedContactAttempt } from "@/lib/contact-guard";
 
 export default function InquiriesSection() {
-  const { inquiries, refreshInquiries, markInquiryAsRead } = useCurrentCreator();
+  const {
+    profile,
+    inquiries,
+    inquiriesLoading,
+    inquiriesError,
+    refreshInquiries,
+    markInquiryAsRead,
+  } = useCurrentCreator();
+  const routeSearch = useRouterState({
+    select: (s) => s.location.search as { inquiry?: string } | undefined,
+  });
+  const requestedInquiryId = routeSearch?.inquiry;
+
   const [tab, setTab] = useState("All");
   const [searchQuery, setSearchQuery] = useState("");
   const [active, setActive] = useState<WorkspaceInquiryItem | null>(() => inquiries[0] ?? null);
   const [mobileShowThread, setMobileShowThread] = useState(false);
   const [compose, setCompose] = useState(false);
-  const [loading, setLoading] = useState(false);
 
   useEffect(() => {
+    if (requestedInquiryId && inquiries.length > 0) {
+      const target = inquiries.find((i) => i.id === requestedInquiryId);
+      if (target) {
+        setActive(target);
+        setMobileShowThread(true);
+        return;
+      }
+    }
     if (!active && inquiries.length > 0) {
       setActive(inquiries[0] ?? null);
     } else if (active && !inquiries.some((i) => i.id === active.id)) {
       setActive(inquiries[0] ?? null);
     }
-  }, [inquiries, active]);
+  }, [inquiries, active, requestedInquiryId]);
 
   useEffect(() => {
     if (
@@ -66,11 +91,55 @@ export default function InquiriesSection() {
     }
   }, [active?.id]);
 
-  useEffect(() => {
-    if (!loading) return;
-    const t = setTimeout(() => setLoading(false), 300);
-    return () => clearTimeout(t);
-  }, [loading]);
+  const tabCounts = useMemo(() => {
+    const counts: Record<string, number> = { All: inquiries.length };
+    for (const item of inquiries) {
+      counts[item.status] = (counts[item.status] || 0) + 1;
+    }
+    return counts;
+  }, [inquiries]);
+
+  const handleShareMediaKit = () => {
+    const shareUrl = profile.profileUrl
+      ? profile.profileUrl.startsWith("http")
+        ? profile.profileUrl
+        : `${window.location.origin}${profile.profileUrl.startsWith("/") ? "" : "/"}${profile.profileUrl}`
+      : `${window.location.origin}/media-kit`;
+    if (navigator?.clipboard?.writeText) {
+      void navigator.clipboard
+        .writeText(shareUrl)
+        .then(() => toast.success("Media kit share link copied to clipboard!"))
+        .catch(() => toast.info(`Media kit link: ${shareUrl}`));
+    } else {
+      toast.info(`Media kit link: ${shareUrl}`);
+    }
+  };
+
+  if (inquiriesLoading && inquiries.length === 0) {
+    return <WorkspacePageSkeleton />;
+  }
+
+  if (inquiriesError && inquiries.length === 0) {
+    return (
+      <div className="space-y-4">
+        <PageTop label="COLLABORATIONS, ORGANIZED" />
+        <div className="creator-card border-destructive/40 bg-destructive/5 p-5 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2 text-xs font-semibold text-destructive">
+            <AlertCircle className="size-4 shrink-0" />
+            <span>{inquiriesError}</span>
+          </div>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => void refreshInquiries()}
+            className="gap-1.5 text-xs"
+          >
+            <RefreshCw className="size-3.5" /> Retry
+          </Button>
+        </div>
+      </div>
+    );
+  }
 
   if (inquiries.length === 0) {
     return (
@@ -81,7 +150,7 @@ export default function InquiriesSection() {
           onSent={() => void refreshInquiries()}
         />
         <PageTop label="COLLABORATIONS, ORGANIZED">
-          <Button onClick={() => setCompose(true)}>
+          <Button onClick={() => setCompose(true)} disabled={inquiries.length === 0}>
             <Pencil />
             New message
           </Button>
@@ -90,11 +159,13 @@ export default function InquiriesSection() {
           title="Inbox zero"
           description="You have no active brand inquiries yet."
           actionLabel="Share Media Kit"
-          onAction={() => toast.success("Media kit share link copied to clipboard!")}
+          onAction={handleShareMediaKit}
         />
       </div>
     );
   }
+
+  const tabsList = ["All", "New", "Responded", "Negotiating", "Accepted", "Declined"];
 
   const visible = inquiries.filter((i) => {
     const matchesTab = tab === "All" || i.status === tab;
@@ -124,21 +195,18 @@ export default function InquiriesSection() {
       </PageTop>
       <Tabs
         value={tab}
-        onValueChange={(v) => {
-          setTab(v);
-          setLoading(true);
-        }}
-        className="mb-5 overflow-x-auto"
+        onValueChange={setTab}
+        className="mb-5 max-w-full overflow-x-auto"
       >
         <TabsList>
-          {["All", "New", "Responded", "Negotiating", "Accepted", "Declined"].map((x) => (
+          {tabsList.map((x) => (
             <TabsTrigger key={x} value={x}>
-              {x}
+              {x} ({tabCounts[x] ?? 0})
             </TabsTrigger>
           ))}
         </TabsList>
       </Tabs>
-      <div className="creator-card grid h-[680px] max-h-[calc(100vh-14rem)] min-h-[520px] overflow-hidden lg:grid-cols-[360px_1fr]">
+      <div className="creator-card grid h-[calc(100dvh-16rem)] min-h-[440px] overflow-hidden lg:h-[680px] lg:max-h-[calc(100vh-14rem)] lg:min-h-[520px] lg:grid-cols-[300px_minmax(0,1fr)] xl:grid-cols-[360px_minmax(0,1fr)]">
         {/* Left Conversations List (hidden on mobile when thread is open) */}
         <div
           className={cn(
@@ -158,8 +226,7 @@ export default function InquiriesSection() {
             </div>
           </div>
           <div className="flex-1 min-h-0 divide-y overflow-y-auto">
-            {loading && <ListSkeleton />}
-            {!loading && !visible.length && (
+            {!visible.length && (
               <div className="p-4">
                 <EmptyState
                   title="No matching threads"
@@ -169,8 +236,7 @@ export default function InquiriesSection() {
                 />
               </div>
             )}
-            {!loading &&
-              visible.map((i) => {
+            {visible.map((i) => {
                 const isSelected = active?.id === i.id;
                 const isUnread = !i.is_read || (i.unread_count !== undefined && i.unread_count > 0);
                 const isAccepted = i.status?.toLowerCase() === "accepted";
@@ -178,6 +244,7 @@ export default function InquiriesSection() {
 
                 return (
                   <button
+                    type="button"
                     key={i.id}
                     onClick={() => {
                       setActive(i);
@@ -301,6 +368,10 @@ function Conversation({
   const [reply, setReply] = useState("");
   const [compose, setCompose] = useState(false);
   const [sending, setSending] = useState(false);
+  const [loadingMessages, setLoadingMessages] = useState(false);
+  const [messagesError, setMessagesError] = useState<string | null>(null);
+  const [confirmAction, setConfirmAction] = useState<"accept" | "decline" | null>(null);
+  const [updatingStatus, setUpdatingStatus] = useState(false);
   const [trustOpen, setTrustOpen] = useState(false);
   const [quickCue, setQuickCue] = useState("");
   const [showCueBar, setShowCueBar] = useState(false);
@@ -330,27 +401,14 @@ function Conversation({
     );
   }, [lastBrandMessage, inquiry?.business, inquiry?.campaign, inquiry?.budget]);
 
-  const { isPro, aiCredits, consumeAiCredit } = useCreatorSubscription();
+  const { isPro, aiCredits } = useCreatorSubscription();
   const [isPolishing, setIsPolishing] = useState(false);
 
   const handlePolishCue = async () => {
     if (!quickCue.trim()) return;
 
-    if (!isPro && aiCredits <= 0) {
-      toast.error(
-        "You have used all 5 free AI trial credits! Upgrade to Pro Creator for unlimited Gemini AI.",
-      );
-      return;
-    }
-
     setIsPolishing(true);
     try {
-      const allowed = consumeAiCredit();
-      if (!allowed) {
-        toast.error("Upgrade to Pro Creator to continue using AI!");
-        return;
-      }
-
       const res = await aiServiceAdapter.polishChatReply({
         brandName: inquiry?.business || "Brand",
         ...(inquiry?.campaign ? { campaignName: inquiry.campaign } : {}),
@@ -368,13 +426,19 @@ function Conversation({
       setShowCueBar(false);
 
       if (res.provider === "gemini" || res.provider === "backend-proxy") {
-        toast.success("✨ Polished with Google Gemini Flash!");
+        toast.success("Polished with AI Assistant!");
       } else {
         toast.success("AI polished your message!");
       }
     } catch (err: any) {
       if (err?.response?.status === 402) {
-        toast.error(err?.response?.data?.detail || "Free AI quota reached! Upgrade to Pro Creator.");
+        toast.error(
+          err?.response?.data?.detail || "Free AI quota reached! Upgrade to Pro Creator.",
+        );
+        return;
+      }
+      if (err?.response?.status === 429) {
+        toast.error("Too many AI requests. Please wait a moment and try again.");
         return;
       }
       const fallback = polishQuickCue(quickCue, inquiry?.business || "", lastBrandMessage);
@@ -386,10 +450,10 @@ function Conversation({
   };
 
   const messagesContainerRef = useRef<HTMLDivElement>(null);
-  const collab = inquiry ? collabFor("inquiry", inquiry.id) : null;
   const isAccepted = inquiry?.status?.toLowerCase() === "accepted";
   const isDeclined = inquiry?.status?.toLowerCase() === "declined";
   const isNegotiating = inquiry?.status?.toLowerCase() === "negotiating";
+  const brandRep = inquiry ? getBrandReputation(inquiry.business) : null;
 
   const token = typeof window !== "undefined" ? localStorage.getItem("access_token") : null;
 
@@ -425,28 +489,30 @@ function Conversation({
     },
   });
 
-  useEffect(() => {
+  const loadMessages = useCallback(async () => {
     if (!inquiry || inquiry.id === "empty") {
       setMessages([]);
+      setLoadingMessages(false);
+      setMessagesError(null);
       return;
     }
-    let cancelled = false;
-    creatorApi
-      .getInquiryMessages(inquiry.id)
-      .then((data: any) => {
-        if (cancelled) return;
-        const msgList = Array.isArray(data) ? data : (data?.results ?? []);
-        setMessages(msgList);
-        markRead();
-      })
-      .catch(() => {
-        if (cancelled) return;
-        setMessages([]);
-      });
-    return () => {
-      cancelled = true;
-    };
+    setLoadingMessages(true);
+    setMessagesError(null);
+    try {
+      const data: any = await creatorApi.getInquiryMessages(inquiry.id);
+      const msgList = Array.isArray(data) ? data : (data?.results ?? []);
+      setMessages(msgList);
+      markRead();
+    } catch (err: any) {
+      setMessagesError(err?.response?.data?.detail || "Could not load conversation messages.");
+    } finally {
+      setLoadingMessages(false);
+    }
   }, [inquiry?.id]);
+
+  useEffect(() => {
+    void loadMessages();
+  }, [loadMessages]);
 
   useEffect(() => {
     if (messagesContainerRef.current) {
@@ -464,7 +530,6 @@ function Conversation({
 
   const handleSendReply = async () => {
     if (!reply.trim()) {
-      setCompose(true);
       return;
     }
 
@@ -505,25 +570,33 @@ function Conversation({
 
   const handleAccept = async () => {
     if (!inquiry) return;
+    setUpdatingStatus(true);
     try {
       await creatorApi.updateInquiryStatus(inquiry.id, "ACCEPTED");
       toast.success("Inquiry accepted! Collaboration workspace ready.");
+      setConfirmAction(null);
       onStatusChanged?.("Accepted");
       onReplied?.();
     } catch (err: any) {
       toast.error(err?.response?.data?.detail || "Failed to update inquiry status.");
+    } finally {
+      setUpdatingStatus(false);
     }
   };
 
   const handleDecline = async () => {
     if (!inquiry) return;
+    setUpdatingStatus(true);
     try {
       await creatorApi.updateInquiryStatus(inquiry.id, "DECLINED");
       toast.warning("Inquiry declined");
+      setConfirmAction(null);
       onStatusChanged?.("Declined");
       onReplied?.();
     } catch (err: any) {
       toast.error(err?.response?.data?.detail || "Failed to update inquiry status.");
+    } finally {
+      setUpdatingStatus(false);
     }
   };
 
@@ -541,8 +614,8 @@ function Conversation({
 
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden">
-      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center border-b p-4 shrink-0 bg-card/40 gap-2">
-        <div className="flex items-center gap-2 min-w-0">
+      <div className="flex flex-wrap items-center justify-between border-b p-4 shrink-0 bg-card/40 gap-2">
+        <div className="flex items-center gap-2 min-w-0 flex-1">
           {onBackMobile && (
             <Button
               type="button"
@@ -562,13 +635,10 @@ function Conversation({
                 type="button"
                 onClick={() => setTrustOpen(true)}
                 className="inline-flex items-center gap-1 rounded-md bg-amber-500/10 px-2 py-0.5 text-[10px] font-bold text-amber-600 dark:text-amber-400 hover:bg-amber-500/20 transition cursor-pointer shrink-0"
-                title="Click to view verified escrow rating and creator reviews"
+                title="Click to view brand reviews"
               >
                 <Star className="size-2.5 fill-amber-500 text-amber-500" />
-                <span>{getBrandReputation(inquiry.business).rating}</span>
-                <span className="text-teal text-[9px] font-semibold hidden sm:inline">
-                  · Verified 🛡️
-                </span>
+                <span>{brandRep && brandRep.rating !== null ? brandRep.rating : "Unrated"}</span>
               </button>
             </div>
             <p className="truncate text-xs text-muted-foreground mt-0.5">
@@ -576,7 +646,7 @@ function Conversation({
             </p>
           </div>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {isConnected && (
             <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium text-emerald-600 dark:text-emerald-400">
               <span className="size-1.5 rounded-full bg-emerald-500 animate-pulse" />
@@ -588,13 +658,13 @@ function Conversation({
             variant="ghost"
             size="sm"
             onClick={() => setTrustOpen(true)}
-            className="h-7 text-[11px] gap-1 font-bold text-amber-600 dark:text-amber-400 hover:bg-amber-500/10 cursor-pointer hidden sm:inline-flex"
+            className="h-7 text-[11px] gap-1 font-bold text-amber-600 dark:text-amber-400 hover:bg-amber-500/10 cursor-pointer hidden xl:inline-flex"
             title="Rate this brand or read verified reviews"
           >
             <Star className="size-3 fill-amber-500 text-amber-500" />
             Rate Brand
           </Button>
-          {(collab || isAccepted) && (
+          {isAccepted && (
             <Button asChild size="sm" variant="secondary">
               <Link to="/collabs/$id" params={{ id: inquiry.id }}>
                 Open workspace
@@ -620,14 +690,23 @@ function Conversation({
         ref={messagesContainerRef}
         className="flex-1 min-h-0 space-y-4 overflow-y-auto bg-muted/30 p-5 sm:p-6"
       >
-        {messages.length > 0 ? (
+        {loadingMessages && messages.length === 0 ? (
+          <ListSkeleton rows={4} />
+        ) : messagesError && messages.length === 0 ? (
+          <div className="rounded-xl border border-destructive/40 bg-destructive/5 p-5 text-center space-y-3">
+            <p className="text-xs font-semibold text-destructive">{messagesError}</p>
+            <Button variant="outline" size="sm" onClick={() => void loadMessages()}>
+              <RefreshCw className="size-3.5" /> Retry
+            </Button>
+          </div>
+        ) : messages.length > 0 ? (
           messages.map((m) => {
             const isMe = m.is_me ?? m.is_from_creator ?? (!m.is_from_business && !m.is_from_brand);
             return (
               <div
                 key={m.id}
                 className={cn(
-                  "max-w-[78%] rounded-2xl p-4 text-sm shadow-xs",
+                  "max-w-[78%] break-words rounded-2xl p-4 text-sm shadow-xs",
                   isMe
                     ? "ml-auto rounded-br-xs bg-primary text-primary-foreground"
                     : "mr-auto rounded-bl-xs border border-border bg-card text-card-foreground",
@@ -652,14 +731,14 @@ function Conversation({
           })
         ) : (
           <>
-            <div className="mr-auto max-w-[78%] rounded-2xl rounded-bl-xs border border-border bg-card p-4 text-card-foreground shadow-xs">
+            <div className="mr-auto max-w-[78%] break-words rounded-2xl rounded-bl-xs border border-border bg-card p-4 text-card-foreground shadow-xs">
               <div className="mb-1 flex items-center justify-between gap-3 text-[10px] opacity-75">
                 <span className="font-bold">{inquiry.business}</span>
                 <span>{inquiry.date}</span>
               </div>
               <p className="leading-relaxed whitespace-pre-wrap">{inquiry.message}</p>
             </div>
-            <div className="ml-auto max-w-[78%] rounded-2xl rounded-br-xs bg-primary/20 border border-primary/30 p-4 text-foreground text-xs shadow-xs">
+            <div className="ml-auto max-w-[78%] break-words rounded-2xl rounded-br-xs bg-primary/20 border border-primary/30 p-4 text-foreground text-xs shadow-xs">
               <p className="leading-relaxed text-muted-foreground italic">
                 You can reply above to introduce yourself, discuss rates, or click Accept to begin
                 milestone production.
@@ -697,7 +776,9 @@ function Conversation({
                   className="rounded-full bg-amber-500/10 hover:bg-amber-500/20 px-2 py-0.5 text-[9px] font-bold text-amber-600 dark:text-amber-400 flex items-center gap-1 transition"
                   title="Click to view subscription plans and unlock unlimited Gemini AI"
                 >
-                  <span>⚡ Free Trial ({aiCredits}/5 left)</span>
+                  <span>
+                    {aiCredits !== null ? `Free Trial (${aiCredits}/10 left)` : "Free AI Trial"}
+                  </span>
                   <span className="underline font-extrabold">Upgrade</span>
                 </Link>
               )}
@@ -768,6 +849,7 @@ function Conversation({
         </div>
 
         <Textarea
+          aria-label="Reply to brand inquiry"
           value={reply}
           onChange={(e) => setReply(e.target.value)}
           onKeyDown={(e) => {
@@ -784,7 +866,7 @@ function Conversation({
           )}
         />
         <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {isAccepted ? (
               <div className="inline-flex items-center gap-1.5 rounded-md bg-teal-soft px-3 py-1.5 text-xs font-bold text-teal">
                 <Check className="size-4" /> Collaboration Accepted
@@ -795,7 +877,7 @@ function Conversation({
               </div>
             ) : (
               <>
-                <Button variant="outline" size="sm" onClick={handleAccept}>
+                <Button variant="outline" size="sm" onClick={() => setConfirmAction("accept")}>
                   <Check className="size-4" /> Accept
                 </Button>
                 {!isNegotiating ? (
@@ -807,7 +889,7 @@ function Conversation({
                     Negotiating
                   </span>
                 )}
-                <Button variant="ghost" size="sm" onClick={handleDecline}>
+                <Button variant="ghost" size="sm" onClick={() => setConfirmAction("decline")}>
                   Decline
                 </Button>
               </>
@@ -826,11 +908,48 @@ function Conversation({
         </div>
       </div>
 
-      <BrandTrustDialog
-        brandName={inquiry.business}
-        open={trustOpen}
-        onOpenChange={setTrustOpen}
-      />
+      <Dialog open={confirmAction !== null} onOpenChange={(o) => !o && setConfirmAction(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>
+              {confirmAction === "accept"
+                ? `Accept collaboration with ${inquiry.business}?`
+                : `Decline inquiry from ${inquiry.business}?`}
+            </DialogTitle>
+            <DialogDescription>
+              {confirmAction === "accept"
+                ? `Accepting "${inquiry.campaign}" will open your milestone collaboration workspace.`
+                : `Declining "${inquiry.campaign}" will mark this brand inquiry as closed.`}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={updatingStatus}
+              onClick={() => setConfirmAction(null)}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant={confirmAction === "decline" ? "destructive" : "default"}
+              disabled={updatingStatus}
+              onClick={() =>
+                void (confirmAction === "accept" ? handleAccept() : handleDecline())
+              }
+            >
+              {updatingStatus
+                ? "Updating..."
+                : confirmAction === "accept"
+                  ? "Confirm Accept"
+                  : "Confirm Decline"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <BrandTrustDialog brandName={inquiry.business} open={trustOpen} onOpenChange={setTrustOpen} />
     </div>
   );
 }

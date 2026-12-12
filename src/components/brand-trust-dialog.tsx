@@ -1,16 +1,5 @@
 import { useState } from "react";
-import {
-  CheckCircle2,
-  Clock,
-  PencilLine,
-  Send,
-  ShieldCheck,
-  Sparkles,
-  Star,
-  ThumbsUp,
-  UserCheck,
-  X,
-} from "lucide-react";
+import { Clock, PencilLine, Send, ShieldCheck, Star, UserCheck, X } from "lucide-react";
 import {
   Dialog,
   DialogContent,
@@ -21,7 +10,6 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import { Input } from "@/components/ui/input";
 import { toast } from "sonner";
 import { getBrandReputation, submitBrandReview } from "@/data/brand-trust-data";
 
@@ -32,7 +20,7 @@ interface BrandTrustDialogProps {
 }
 
 export function BrandTrustDialog({ brandName, open, onOpenChange }: BrandTrustDialogProps) {
-  const [version, setVersion] = useState(0);
+  const [, setVersion] = useState(0);
   const rep = getBrandReputation(brandName);
 
   // Review form state (in-memory only)
@@ -41,8 +29,7 @@ export function BrandTrustDialog({ brandName, open, onOpenChange }: BrandTrustDi
   const [hoverRating, setHoverRating] = useState(0);
   const [comment, setComment] = useState("");
   const [campaignType, setCampaignType] = useState("Sponsored Reel");
-  const [paymentSpeed, setPaymentSpeed] = useState("100% On-Time (Within 24h)");
-  const [creatorName, setCreatorName] = useState("");
+  const [paymentSpeed, setPaymentSpeed] = useState("Paid within 24h");
 
   const handleSubmitReview = (e: React.FormEvent) => {
     e.preventDefault();
@@ -52,7 +39,7 @@ export function BrandTrustDialog({ brandName, open, onOpenChange }: BrandTrustDi
     }
 
     submitBrandReview(brandName, {
-      creatorName: creatorName.trim() || "You (Verified Creator)",
+      creatorName: "You (Creator)",
       creatorNiche: "Content Creator",
       rating,
       comment: comment.trim(),
@@ -60,7 +47,7 @@ export function BrandTrustDialog({ brandName, open, onOpenChange }: BrandTrustDi
       paymentSpeed,
     });
 
-    toast.success("Thank you! Your verified creator review has been recorded.");
+    toast.success("Thank you! Your review has been added for this session.");
     setShowReviewForm(false);
     setComment("");
     setVersion((v) => v + 1);
@@ -68,7 +55,7 @@ export function BrandTrustDialog({ brandName, open, onOpenChange }: BrandTrustDi
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-lg overflow-y-auto max-h-[90vh]">
+      <DialogContent className="w-[calc(100%-2rem)] max-w-lg overflow-y-auto max-h-[90vh]">
         <DialogHeader>
           <div className="flex items-center gap-3">
             <span className="grid size-12 place-items-center rounded-xl bg-teal-soft font-display text-xl font-extrabold text-teal">
@@ -79,16 +66,12 @@ export function BrandTrustDialog({ brandName, open, onOpenChange }: BrandTrustDi
                 <DialogTitle className="font-display text-xl font-extrabold">
                   {rep.brandName}
                 </DialogTitle>
-                <Badge
-                  variant="secondary"
-                  className="gap-1 border-teal/20 bg-teal-soft text-[10px] font-bold text-teal"
-                >
-                  <ShieldCheck className="size-3" />
-                  VERIFIED
+                <Badge variant="secondary" className="text-[10px] font-bold">
+                  {rep.badge}
                 </Badge>
               </div>
               <DialogDescription className="text-xs text-muted-foreground">
-                {rep.location} · {rep.badge}
+                {rep.location}
               </DialogDescription>
             </div>
           </div>
@@ -99,7 +82,7 @@ export function BrandTrustDialog({ brandName, open, onOpenChange }: BrandTrustDi
           <div>
             <div className="flex items-center justify-center gap-1 font-display text-lg font-black text-amber-500">
               <Star className="size-4 fill-amber-500" />
-              <span>{rep.rating}</span>
+              <span>{rep.rating !== null ? rep.rating : "—"}</span>
             </div>
             <p className="text-[10px] font-medium text-muted-foreground">
               {rep.reviewCount} creator reviews
@@ -107,7 +90,7 @@ export function BrandTrustDialog({ brandName, open, onOpenChange }: BrandTrustDi
           </div>
           <div className="border-x border-border/60">
             <strong className="block font-display text-lg font-black text-foreground">
-              {rep.firstDraftApprovalRate}%
+              {rep.firstDraftApprovalRate !== null ? `${rep.firstDraftApprovalRate}%` : "—"}
             </strong>
             <p className="text-[10px] font-medium text-muted-foreground">First-draft approval</p>
           </div>
@@ -115,18 +98,18 @@ export function BrandTrustDialog({ brandName, open, onOpenChange }: BrandTrustDi
             <strong className="block font-display text-lg font-black text-teal">
               {rep.completedCampaigns}
             </strong>
-            <p className="text-[10px] font-medium text-muted-foreground">Completed collabs</p>
+            <p className="text-[10px] font-medium text-muted-foreground">Recorded collabs</p>
           </div>
         </div>
 
-        {/* Escrow Guarantee Banner */}
-        <div className="flex items-start gap-3 rounded-xl border border-teal/30 bg-teal-soft/40 p-3 text-xs">
+        {/* Escrow Notice Banner */}
+        <div className="flex items-start gap-3 rounded-xl border border-border bg-muted/30 p-3 text-xs">
           <ShieldCheck className="size-5 shrink-0 text-teal" />
           <div>
-            <strong className="text-teal font-extrabold">100% Escrow Payment Guarantee</strong>
+            <strong className="text-foreground font-extrabold">Milestone Protection</strong>
             <p className="mt-0.5 text-muted-foreground leading-relaxed">
-              Brand campaign funds are pre-funded in escrow before creators start production.
-              Payment release is guaranteed upon deliverable approval.
+              Keep all milestone agreements, drafts, and payment terms inside Influencers.com chat
+              for platform protection.
             </p>
           </div>
         </div>
@@ -139,13 +122,6 @@ export function BrandTrustDialog({ brandName, open, onOpenChange }: BrandTrustDi
               Payout Timing: <strong className="text-foreground">{rep.paymentPunctuality}</strong>
             </span>
           </div>
-          <div className="flex items-center gap-2 text-muted-foreground">
-            <ThumbsUp className="size-3.5 text-coral shrink-0" />
-            <span>
-              Creative Freedom:{" "}
-              <strong className="text-foreground">High (No repetitive micromanagement)</strong>
-            </span>
-          </div>
         </div>
 
         {/* Community Reviews Header & Rate Toggle */}
@@ -153,7 +129,7 @@ export function BrandTrustDialog({ brandName, open, onOpenChange }: BrandTrustDi
           <div className="flex items-center justify-between gap-2 border-b pb-2">
             <h4 className="flex items-center gap-2 font-display text-sm font-extrabold">
               <UserCheck className="size-4 text-coral" />
-              Verified Creator Experiences ({rep.reviews.length})
+              Creator Experiences ({rep.reviews.length})
             </h4>
             <Button
               type="button"
@@ -174,7 +150,6 @@ export function BrandTrustDialog({ brandName, open, onOpenChange }: BrandTrustDi
             </Button>
           </div>
 
-          {/* Interactive In-Memory Review Form */}
           {showReviewForm && (
             <form
               onSubmit={handleSubmitReview}
@@ -197,9 +172,7 @@ export function BrandTrustDialog({ brandName, open, onOpenChange }: BrandTrustDi
                       >
                         <Star
                           className={`size-5 ${
-                            active
-                              ? "fill-amber-500 text-amber-500"
-                              : "text-muted-foreground/40"
+                            active ? "fill-amber-500 text-amber-500" : "text-muted-foreground/40"
                           }`}
                         />
                       </button>
@@ -211,7 +184,7 @@ export function BrandTrustDialog({ brandName, open, onOpenChange }: BrandTrustDi
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 <div>
                   <label className="text-[10px] font-bold text-muted-foreground block mb-1">
                     Deliverable / Format:
@@ -237,9 +210,9 @@ export function BrandTrustDialog({ brandName, open, onOpenChange }: BrandTrustDi
                     onChange={(e) => setPaymentSpeed(e.target.value)}
                     className="w-full rounded-md border border-input bg-background px-2 py-1 text-xs"
                   >
-                    <option value="100% On-Time (Within 24h)">Paid within 24h</option>
-                    <option value="Prompt Payout (2-3 days)">Prompt (2-3 days)</option>
-                    <option value="Escrow Released Smoothly">Escrow Released</option>
+                    <option value="Paid within 24h">Paid within 24h</option>
+                    <option value="Prompt (2-3 days)">Prompt (2-3 days)</option>
+                    <option value="Escrow Released">Escrow Released</option>
                     <option value="Minor Payment Delay">Minor Delay</option>
                   </select>
                 </div>
@@ -276,28 +249,38 @@ export function BrandTrustDialog({ brandName, open, onOpenChange }: BrandTrustDi
             </form>
           )}
 
-          {/* List of Verified Reviews */}
-          <div className="space-y-2.5">
-            {rep.reviews.map((rev) => (
-              <div key={rev.id} className="rounded-xl border border-border/80 bg-card p-3 text-xs">
-                <div className="flex items-center justify-between gap-2">
-                  <div>
-                    <span className="font-bold text-foreground">{rev.creatorName}</span>
-                    <span className="ml-1 text-muted-foreground">· {rev.creatorNiche}</span>
+          {rep.reviews.length === 0 ? (
+            <p className="py-4 text-center text-xs text-muted-foreground">
+              No creator reviews recorded for {rep.brandName} yet.
+            </p>
+          ) : (
+            <div className="space-y-2.5">
+              {rep.reviews.map((rev) => (
+                <div
+                  key={rev.id}
+                  className="rounded-xl border border-border/80 bg-card p-3 text-xs"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <span className="font-bold text-foreground">{rev.creatorName}</span>
+                      <span className="ml-1 text-muted-foreground">· {rev.creatorNiche}</span>
+                    </div>
+                    <div className="flex items-center gap-1 text-amber-500 font-bold">
+                      <Star className="size-3 fill-amber-500" />
+                      <span>{rev.rating}</span>
+                    </div>
                   </div>
-                  <div className="flex items-center gap-1 text-amber-500 font-bold">
-                    <Star className="size-3 fill-amber-500" />
-                    <span>{rev.rating}</span>
-                  </div>
+                  <Badge variant="outline" className="mt-1 text-[9px] py-0">
+                    {rev.campaignType}
+                  </Badge>
+                  <p className="mt-2 text-muted-foreground leading-relaxed italic">
+                    “{rev.comment}”
+                  </p>
+                  <p className="mt-1 text-[10px] text-muted-foreground/70">{rev.date}</p>
                 </div>
-                <Badge variant="outline" className="mt-1 text-[9px] py-0">
-                  {rev.campaignType}
-                </Badge>
-                <p className="mt-2 text-muted-foreground leading-relaxed italic">“{rev.comment}”</p>
-                <p className="mt-1 text-[10px] text-muted-foreground/70">{rev.date}</p>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          )}
         </div>
       </DialogContent>
     </Dialog>
